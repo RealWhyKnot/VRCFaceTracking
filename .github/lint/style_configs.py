@@ -31,18 +31,27 @@ ROOT_ONLY_PATTERN = re.compile(r"^(?:eslint|prettier|stylelint)\.config\.[cm]?[j
 LINT_ONLY = frozenset({"PSScriptAnalyzerSettings.psd1"})
 LINT_FILES = LINT_ONLY | frozenset(
     {
+        "approved-suppressions.local.txt",
+        "check-shell",
         "CSharpStyle.cs",
+        "deny.toml",
+        "gitleaks.toml",
         "Invoke-PSLint.ps1",
+        "Invoke-ShellChecks.ps1",
+        "pre-push-lane",
         "PSStyleRules.psm1",
         "pystyle.py",
+        "repo_checks.sh",
         "rust-style.awk",
         "shell-files.awk",
         "shell-style.awk",
         "style_check.py",
         "style_configs.py",
+        "style_imports.py",
         "style_scan.py",
         "style_sources.py",
         "tsconfig.base.json",
+        "typos.toml",
         "vendored-paths.local.txt",
         "vendored-paths.txt",
     }

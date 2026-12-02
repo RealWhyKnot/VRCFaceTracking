@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import codecs
 import io
 import re
 import tokenize
@@ -8,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from style_scan import Comment, Finding, Lexer, count_lines, find_closing_brace, first_code_line
+from style_scan import Comment, Finding, Lexer, Scan, count_lines, find_closing_brace, first_code_line
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -41,6 +42,16 @@ LANGUAGES: dict[str, str] = {
     ".sass": "preprocessed",
     ".less": "preprocessed",
     ".styl": "preprocessed",
+    ".c": "cpp",
+    ".h": "cpp",
+    ".cc": "cpp",
+    ".cpp": "cpp",
+    ".cxx": "cpp",
+    ".hh": "cpp",
+    ".hpp": "cpp",
+    ".hxx": "cpp",
+    ".inl": "cpp",
+    ".ipp": "cpp",
 }
 SHELL_TEMPLATE = re.compile(r"\.(?:sh|bash)\.tpl$")
 SHELL_SHEBANG = re.compile(r"^#![ \t]*\S*/(?:env[ \t]+(?:-\S+[ \t]+)*)?(?:ba|da|k|z)?sh\b")
@@ -58,12 +69,35 @@ HEADER_DIRECTIVES = (
 )
 HEADER_DIRECTIVE = re.compile("|".join(HEADER_DIRECTIVES), re.IGNORECASE)
 
-RUST_SUPPRESSION = re.compile(r"#!?\[\s*(?:allow|expect)\s*\(")
+RUST_SUPPRESSION = re.compile(r"#!?\[\s*(?:(?:allow|expect)\s*\(|rustfmt\s*::\s*skip\b)")
 RUST_CFG_ATTR = re.compile(r"#!?\[\s*cfg_attr\s*\(")
-RUST_ALLOW_INSIDE = re.compile(r"\b(?:allow|expect)\s*\(")
+RUST_ALLOW_INSIDE = re.compile(r"\b(?:allow|expect)\s*\(|\brustfmt\s*::\s*skip\b|\brustfmt_skip\b")
 RUST_TEST_MODULE = re.compile(
     r"#\[\s*cfg\s*\(\s*test\s*\)\s*\](?:\s*#\[[^\]]*\])*\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*\{",
 )
+RUST_EXPECT = re.compile(r"#\[\s*expect\s*\(")
+RUST_EXPECT_CLOSE = re.compile(r"\s*\]")
+RUST_EXPECT_LINT = re.compile(r"[a-z][a-z0-9_]*(?:\s*::\s*[a-z][a-z0-9_]*)?")
+RUST_REASON_KEY = re.compile(r"reason\s*=")
+RUST_REASON = re.compile(r'reason\s*=\s*(?:"((?:[^"\\]|\\.)*)"|r(#*)"(.*?)"\2)', re.DOTALL)
+RUST_GENERICS = re.compile(r"\b(?:(?:fn|struct|enum|union|trait|type)\s+(?:r#|\$)?\w+\s*|impl\s*|for\s*)<")
+RUST_GENERIC_PARAM = re.compile(
+    r"\s*(?:#\[[^\]]*\]\s*)*(?:(?P<lifetime>'\w+)|const\s+(?P<constant>\w+)|(?:r#)?(?P<type>\w+))",
+)
+RUST_LABEL = re.compile(r"(?P<label>'\w+)\s*:\s*(?:(?:loop|while|for)\b|\{)")
+RUST_METAVARIABLE = re.compile(
+    r"(?P<metavariable>\$\w+)\s*:\s*"
+    r"(?:block|expr(?:_2021)?|ident|item|lifetime|literal|meta|pat(?:_param)?|path|stmt|tt|ty|vis)\b",
+)
+RUST_NAME_KINDS: dict[str, str] = {
+    "lifetime": "lifetime",
+    "constant": "const parameter",
+    "type": "type parameter",
+    "label": "loop label",
+    "metavariable": "macro metavariable",
+}
+OPENERS = "([{"
+CLOSERS = ")]}"
 CSHARP_SUPPRESSION = re.compile(r"\b(?:Unconditional)?SuppressMessage(?:Attribute)?\b")
 CSHARP_GENERATED_ATTRIBUTE = re.compile(
     r"[\[,]\s*(?:\w+\s*:\s*)?(?:global::)?(?:System\.CodeDom\.Compiler\.)?GeneratedCode(?:Attribute)?\s*[(\],]",
@@ -71,8 +105,16 @@ CSHARP_GENERATED_ATTRIBUTE = re.compile(
 CSHARP_DIRECTIVE = re.compile(
     r"^\s*#\s*(?:pragma\s+warning\s+disable|nullable\s+(?:disable|enable\s+annotations))\b",
 )
+CPP_SUPPRESSION = re.compile(
+    r"\bNOLINT(?:NEXTLINE|BEGIN)?\b|\bclang-format\s+off\b|\bcppcheck-suppress"
+    r"|^[ \t]*#[ \t]*pragma[ \t]+(?:warning[ \t]*\([ \t]*disable\b|(?:GCC|clang)[ \t]+diagnostic[ \t]+ignored\b"
+    r"|system_header\b|diag_suppress\b)",
+    re.MULTILINE,
+)
+CPP_STRING = re.compile(r"""'(?:[^'\\\n]|\\[^'\n]{1,8})'|"(?:[^"\\\n]|\\.)*\"""")
 GENERATED_NAME = re.compile(r"\.(?:g|g\.i|generated)\.cs$|(?:^|/)TemporaryGeneratedFile_[^/]*\.cs$", re.IGNORECASE)
 DESIGNER_NAME = re.compile(r"\.designer\.cs$", re.IGNORECASE)
+DASHES: dict[str, str] = {"\N{EN DASH}": "en dash (U+2013)", "\N{EM DASH}": "em dash (U+2014)"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +174,125 @@ def check_rust(path: str, text: str) -> RustReport:
     for match in RUST_TEST_MODULE.finditer(code):
         close = find_closing_brace(code, match.end() - 1)
         test_lines += scan.line_of(close) - scan.line_of(match.start()) + 1
+    findings.extend(rust_name_findings(path, scan, code))
     return RustReport(findings, count_lines(text) - test_lines)
+
+
+def generic_params(code: str, start: int) -> list[Span]:
+    parts: list[Span] = []
+    nesting = 0
+    angles = 0
+    begin = start
+    for index in range(start, len(code)):
+        char = code[index]
+        if char in OPENERS:
+            nesting += 1
+        elif char in CLOSERS:
+            if not nesting:
+                return []
+            nesting -= 1
+        elif nesting:
+            continue
+        elif char == "<":
+            angles += 1
+        elif char == ">" and code[index - 1] != "-":
+            if not angles:
+                parts.append(Span(begin, index))
+                return parts
+            angles -= 1
+        elif char == "," and not angles:
+            parts.append(Span(begin, index))
+            begin = index + 1
+    return []
+
+
+def is_single_letter(name: str) -> bool:
+    bare = name.removeprefix("'").removeprefix("$")
+    return len(bare) == 1 and bare != "_"
+
+
+def rust_name_finding(path: str, scan: Scan, match: re.Match[str]) -> Finding | None:
+    kind = match.lastgroup
+    if kind is None or not is_single_letter(match[kind]):
+        return None
+    line = scan.line_of(match.start(kind))
+    return Finding(path, line, f"single-letter {RUST_NAME_KINDS[kind]} {match[kind]}; spell the name out (GEN-8)")
+
+
+def rust_name_findings(path: str, scan: Scan, code: str) -> list[Finding]:
+    matches = [
+        RUST_GENERIC_PARAM.match(code, part.begin, part.end)
+        for opening in RUST_GENERICS.finditer(code)
+        for part in generic_params(code, opening.end())
+    ]
+    matches.extend(RUST_LABEL.finditer(code))
+    matches.extend(RUST_METAVARIABLE.finditer(code))
+    findings = (rust_name_finding(path, scan, match) for match in matches if match is not None)
+    return [finding for finding in findings if finding is not None]
+
+
+@dataclass(frozen=True, slots=True)
+class Span:
+    begin: int
+    end: int
+
+
+@dataclass(frozen=True, slots=True)
+class RustExpect:
+    line: int
+    lints: frozenset[str]
+
+
+def expect_arguments(code: str, start: int) -> list[Span]:
+    parts: list[Span] = []
+    depth = 0
+    begin = start
+    for index in range(start, len(code)):
+        char = code[index]
+        if char in OPENERS:
+            depth += 1
+        elif char in CLOSERS and depth:
+            depth -= 1
+        elif char in CLOSERS:
+            if char != ")" or RUST_EXPECT_CLOSE.match(code, index + 1) is None:
+                return []
+            parts.append(Span(begin, index))
+            return parts
+        elif char == "," and not depth:
+            parts.append(Span(begin, index))
+            begin = index + 1
+    return []
+
+
+def expect_lints(text: str, code: str, start: int) -> frozenset[str]:
+    parts = expect_arguments(code, start)
+    lints: set[str] = set()
+    reasons = 0
+    for number, part in enumerate(parts):
+        piece = code[part.begin : part.end].strip()
+        if not piece and number and number == len(parts) - 1:
+            continue
+        if RUST_EXPECT_LINT.fullmatch(piece):
+            lints.add(re.sub(r"\s+", "", piece))
+            continue
+        if not RUST_REASON_KEY.fullmatch(piece):
+            return frozenset()
+        reason = RUST_REASON.fullmatch(text[part.begin : part.end].strip())
+        if reason is None or not (reason.group(1) or reason.group(3) or "").strip():
+            return frozenset()
+        reasons += 1
+    return frozenset(lints) if reasons == 1 else frozenset()
+
+
+def rust_expects(text: str) -> list[RustExpect]:
+    scan = Lexer(text, is_rust=True).run()
+    code = "".join(scan.code)
+    found: list[RustExpect] = []
+    for match in RUST_EXPECT.finditer(code):
+        lints = expect_lints(text, code, match.end())
+        if lints:
+            found.append(RustExpect(scan.line_of(match.start()), lints))
+    return found
 
 
 def check_csharp(path: str, text: str) -> list[Finding]:
@@ -176,6 +336,14 @@ def check_python(path: str, text: str) -> list[Finding]:
     return findings
 
 
+def check_cpp(path: str, text: str) -> list[Finding]:
+    code = CPP_STRING.sub('""', text)
+    return [
+        Finding(path, code.count("\n", 0, match.start()) + 1, "lint suppression (GEN-4)")
+        for match in CPP_SUPPRESSION.finditer(code)
+    ]
+
+
 def language_of(path: str, text: str) -> str | None:
     name = path.rsplit("/", 1)[-1]
     if SHELL_TEMPLATE.search(name):
@@ -197,6 +365,8 @@ def check_source(path: str, text: str) -> list[Finding]:
         return []
     if language == "preprocessed":
         return [Finding(path, 0, "Sass, Less or Stylus file; write plain CSS (CSS-10)")]
+    if language == "cpp":
+        return check_cpp(path, text)
     findings: list[Finding] = []
     lines = count_lines(text)
     if language == "rust":
@@ -219,3 +389,20 @@ def check_generated(path: str, tracked: frozenset[str]) -> list[Finding]:
     if match and path[: match.start()] + ".cs" not in tracked:
         return [Finding(path, 0, "Designer.cs with no same-name .cs, so analyzers skip it (GEN-4)")]
     return []
+
+
+def decode_text(data: bytes) -> str:
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return data.decode("utf-16", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def check_dashes(path: str, text: str) -> list[Finding]:
+    if "\0" in text:
+        return []
+    return [
+        Finding(path, number, f"{name}; use a hyphen, comma or colon, or an escape in code")
+        for number, line in enumerate(text.split("\n"), 1)
+        for dash, name in DASHES.items()
+        if dash in line
+    ]
