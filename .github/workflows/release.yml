@@ -21,7 +21,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -42,8 +42,9 @@ jobs:
       prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ inputs.tag || github.ref }}
 
@@ -76,13 +77,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: validate
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+      RELEASE_PRERELEASE: ${{ needs.validate.outputs.prerelease }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.validate.outputs.tag }}
 
       - name: Ensure draft release exists
@@ -103,7 +108,7 @@ jobs:
               Write-Host "Reusing draft release $tag"
             } else {
               $extra = @()
-              if ('${{ needs.validate.outputs.prerelease }}' -eq 'true') { $extra = @('--prerelease') }
+              if ($env:RELEASE_PRERELEASE -eq 'true') { $extra = @('--prerelease') }
               gh release create $tag --repo '${{ github.repository }}' --title $tag --verify-tag --draft --notes 'Build in progress.' @extra
               if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
             }
@@ -114,7 +119,7 @@ jobs:
         run: ./.github/scripts/Generate-Contributors.ps1
 
       - name: Upload contributors
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: contributors
           path: src/VRCFaceTracking/Assets/contributors.json
@@ -125,6 +130,8 @@ jobs:
     runs-on: ${{ matrix.image }}
     timeout-minutes: 60
     needs: [validate, prepare]
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -148,24 +155,18 @@ jobs:
       RELEASE_CHANNEL: ${{ needs.validate.outputs.channel }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.validate.outputs.tag }}
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@v6
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with:
           dotnet-version: '10.0.x'
 
-      - name: Cache NuGet
-        uses: actions/cache@v6
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('Directory.Build.props', '**/*.csproj', '**/packages.lock.json') }}
-          restore-keys: nuget-${{ runner.os }}-
-
       - name: Download contributors
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: contributors
           path: src/VRCFaceTracking/Assets
@@ -370,13 +371,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [validate, build, smoke]
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+      RELEASE_PRERELEASE: ${{ needs.validate.outputs.prerelease }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ needs.validate.outputs.tag }}
 
@@ -418,16 +423,18 @@ jobs:
 
       - name: Compose the release body
         shell: pwsh
+        env:
+          CHANGELOG_FILE: ${{ steps.changelog.outputs.file }}
         run: |
           New-Item -ItemType Directory -Force build | Out-Null
-          ./.github/scripts/Generate-ReleaseNotes.ps1 -Tag $env:RELEASE_TAG -Repo '${{ github.repository }}' -ChangelogPath '${{ steps.changelog.outputs.file }}' -AssetsDir assets -OutFile build/notes.md | Out-Null
+          ./.github/scripts/Generate-ReleaseNotes.ps1 -Tag $env:RELEASE_TAG -Repo '${{ github.repository }}' -ChangelogPath $env:CHANGELOG_FILE -AssetsDir assets -OutFile build/notes.md | Out-Null
           Get-Content build/notes.md
 
       - name: Publish notes
         shell: pwsh
         run: |
           $extra = @()
-          if ('${{ needs.validate.outputs.prerelease }}' -eq 'true') { $extra = @('--prerelease', '--latest=false') }
+          if ($env:RELEASE_PRERELEASE -eq 'true') { $extra = @('--prerelease', '--latest=false') }
           gh release edit $env:RELEASE_TAG --repo '${{ github.repository }}' --notes-file build/notes.md --verify-tag --draft=false @extra
           if ($LASTEXITCODE -ne 0) { throw "gh release edit failed ($LASTEXITCODE)" }
 
@@ -437,6 +444,8 @@ jobs:
     timeout-minutes: 10
     needs: [validate, prepare, build, smoke, notes]
     if: always() && needs.notes.result != 'success'
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.validate.outputs.tag || inputs.tag || github.ref_name }}
