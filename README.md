@@ -1,37 +1,37 @@
 # VRCFaceTracking
 
-My fork of [benaclejames/VRCFaceTracking](https://github.com/benaclejames/VRCFaceTracking). Docs for avatars, parameters and modules are at [docs.vrcft.io](https://docs.vrcft.io).
+My fork of [benaclejames/VRCFaceTracking](https://github.com/benaclejames/VRCFaceTracking). For avatar setup, parameters, and modules, see [docs.vrcft.io](https://docs.vrcft.io).
 
-It runs on Windows and Linux. The macOS builds are experimental: releases include them, but CI only builds and tests on Windows and Linux. You can run several tracking modules at once and limit each one to the data it should provide (eyes, brows, mouth, tongue or head). For debugging I added a live view of the module camera feeds, under the developer section of the settings page.
+Runs on Windows and Linux, with experimental macOS builds included in releases (CI builds and tests Windows and Linux). You can run multiple tracking modules at once, limit each module to specific outputs (eyes, brows, mouth, tongue, or head), and view live module camera feeds under the developer section in Settings.
 
 ## Install
 
-Builds for all three are on the [Releases](https://github.com/RealWhyKnot/VRCFaceTracking/releases) page.
+Download a build for your OS from [Releases](https://github.com/RealWhyKnot/VRCFaceTracking/releases).
 
 ### Windows
 
-Run `VRCFaceTracking-Setup-<version>.exe` from the latest release. It installs for your account only, without an admin prompt. You get a Start menu entry, a SteamVR registration and an entry under Settings, Apps for uninstalling.
+Run `VRCFaceTracking-Setup-<version>.exe`. It installs per user (no admin prompt), registers with SteamVR, and adds Start menu and Apps & features entries.
 
-To skip the installer, extract the `win-x64` zip anywhere and run `VRCFaceTracking.exe`. Settings and installed modules in `%AppData%\VRCFaceTracking` carry over from the upstream build.
+For a portable copy, unzip the `win-x64` archive and run `VRCFaceTracking.exe`. Existing settings and modules in `%AppData%\VRCFaceTracking` carry over from upstream.
 
 ### Linux
 
-Extract the archive and run `./VRCFaceTracking`. Minimal distros also need `libice6` and `libsm6`. Most tracking modules only come with Windows binaries. Check that yours runs on Linux before you count on it.
+Unzip the archive and run `./VRCFaceTracking`. Minimal distros also need `libice6` and `libsm6`. Note that most tracking modules only ship Windows binaries, so check your module before switching.
 
 ### macOS
 
-Extract the archive and run `./VRCFaceTracking`. If Gatekeeper blocks it, run `xattr -dr com.apple.quarantine <extracted folder>`. SteamVR features don't work on macOS.
+Unzip the archive and run `./VRCFaceTracking`. If Gatekeeper blocks it, run `xattr -dr com.apple.quarantine <extracted folder>`. SteamVR features aren't supported on macOS.
 
-## Build
+## Building
 
-You need the .NET 10 SDK (10.0.203 or newer, from `global.json`). Release downloads bundle the runtime, so you only need .NET installed to build.
+Requires the .NET 10 SDK (10.0.203+, pinned in `global.json`). Release downloads bundle the runtime.
 
-```
+```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-Add `-Installer` to also publish win-x64 and build the setup into `build\installer`. That needs NSIS 3.
+Pass `-Installer` to publish `win-x64` and build the NSIS 3 installer in `build\installer`.
 
 ## License
 
-Apache-2.0, like upstream. See [LICENSE](LICENSE).
+Apache-2.0, same as upstream. See [LICENSE](LICENSE).
