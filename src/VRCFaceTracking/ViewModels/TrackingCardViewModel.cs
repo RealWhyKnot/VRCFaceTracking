@@ -19,8 +19,8 @@ internal sealed class TrackingCardViewModel : ObservableObject
     private static readonly PropertyChangedEventArgs HasMoreArgs = new(nameof(HasMore));
     private static readonly PropertyChangedEventArgs ShowMoreArgs = new(nameof(ShowMore));
     private static readonly PropertyChangedEventArgs CanToggleArgs = new(nameof(CanToggle));
-    private static readonly PropertyChangedEventArgs GapTextArgs = new(nameof(GapText));
-    private static readonly PropertyChangedEventArgs HasGapArgs = new(nameof(HasGap));
+    private static readonly PropertyChangedEventArgs NoteTextArgs = new(nameof(NoteText));
+    private static readonly PropertyChangedEventArgs HasNoteArgs = new(nameof(HasNote));
     private static readonly PropertyChangedEventArgs ShowDescriptionArgs = new(nameof(ShowDescription));
 
     public TrackingCardViewModel(MutatorViewModel page, TrackingCard card, IReadOnlyList<TrackingMutation> units)
@@ -49,7 +49,7 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     public bool HasDescription => Description.Length > 0;
 
-    public bool ShowDescription => HasDescription && !HasGap;
+    public bool ShowDescription => HasDescription && !HasNote;
 
     public string SwitchName { get; }
 
@@ -95,9 +95,9 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     public bool CanToggle => Page.MasterOn;
 
-    public string GapText { get; private set; } = string.Empty;
+    public string NoteText { get; private set; } = string.Empty;
 
-    public bool HasGap => GapText.Length > 0;
+    public bool HasNote => NoteText.Length > 0;
 
     public string ChipText { get; private set; } = string.Empty;
 
@@ -203,25 +203,45 @@ internal sealed class TrackingCardViewModel : ObservableObject
             OnPropertyChanged(ShowProgressArgs);
         }
 
-        RefreshGap();
+        RefreshNote();
     }
 
-    private void RefreshGap()
+    private void RefreshNote()
     {
-        string gapText = Card == TrackingCard.FillIns && IsOn ? AvatarGapText.Describe(Page.GapReport) ?? string.Empty : string.Empty;
-        if (string.Equals(gapText, GapText, StringComparison.Ordinal))
+        string noteText = IsOn ? ComputeNoteText() ?? string.Empty : string.Empty;
+        if (string.Equals(noteText, NoteText, StringComparison.Ordinal))
         {
             return;
         }
 
-        bool hadGap = HasGap;
-        GapText = gapText;
-        OnPropertyChanged(GapTextArgs);
-        if (hadGap != HasGap)
+        bool hadNote = HasNote;
+        NoteText = noteText;
+        OnPropertyChanged(NoteTextArgs);
+        if (hadNote != HasNote)
         {
-            OnPropertyChanged(HasGapArgs);
+            OnPropertyChanged(HasNoteArgs);
             OnPropertyChanged(ShowDescriptionArgs);
         }
+    }
+
+    private string? ComputeNoteText() =>
+        Card == TrackingCard.FillIns
+            ? AvatarGapText.Describe(Page.GapReport)
+            : Card == TrackingCard.Calibration && FindCalibration() is { } calibration
+                ? CalibrationHealthText.Describe(calibration.Status, calibration.CalibrateEyes)
+                : null;
+
+    private Calibration? FindCalibration()
+    {
+        foreach (TrackingMutation unit in Units)
+        {
+            if (unit is Calibration calibration)
+            {
+                return calibration;
+            }
+        }
+
+        return null;
     }
 
     private (string Text, ChipKind Kind, double Progress, bool ShowProgress) ComputeChip()

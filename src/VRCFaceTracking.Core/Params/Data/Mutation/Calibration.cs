@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using VRCFaceTracking.Core.Params.Expressions;
@@ -12,8 +13,16 @@ public sealed partial class Calibration : TrackingMutation
     internal const int MaxWindowSize = 1024;
     internal const float DefaultStepDelta = 0.15f;
 
-    private const float FrameSeconds = 0.1f;
     private const float LearnedProgress = 0.999f;
+    private const float MinEyeOpennessMax = 0.25f;
+
+    private MutationFrameClock _clock;
+    private int _dirty;
+    private int _saveGeneration;
+
+    internal Func<double> NowSeconds { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+    internal bool IsDirty => Volatile.Read(ref _dirty) != 0;
 
     [MutationProperty("Window Size", true, Developer = true, Advanced = true, Order = 30)]
     public int WindowSize
@@ -31,6 +40,12 @@ public sealed partial class Calibration : TrackingMutation
 
     [MutationProperty("Calibration Blend", true, Order = 10, Step = 0.05f)]
     public float CalibrationBlend { get; set; } = 1f;
+
+    [MutationProperty("Balance Eye Openness", true, Order = 15)]
+    public bool CalibrateEyes { get; set; } = true;
+
+    [MutationProperty("Resting Floor Removal", true, Order = 18, Advanced = true)]
+    public bool SubtractRestingFloor { get; set; } = true;
 
     [MutationProperty("Continuous Calibration", true, Order = 20)]
     public bool ContinuousCalibration { get; set; }
@@ -54,10 +69,13 @@ public sealed partial class Calibration : TrackingMutation
             int total = shapes.Count;
             int learned = 0;
             int started = 0;
+            int adjusted = 0;
+            int pinnedHigh = 0;
             float sum = 0f;
             for (int i = 0; i < total; i++)
             {
-                float progress = shapes[i].Progress;
+                CalibrationParameter shape = shapes[i];
+                float progress = shape.Progress;
                 sum += progress;
                 if (progress > 0f)
                 {
@@ -67,6 +85,15 @@ public sealed partial class Calibration : TrackingMutation
                 if (progress >= LearnedProgress)
                 {
                     learned++;
+                    if (shape.Max >= 0.99f)
+                    {
+                        pinnedHigh++;
+                    }
+
+                    if (shape.Max < 0.98f || shape.Min > 0.01f)
+                    {
+                        adjusted++;
+                    }
                 }
             }
 
@@ -74,7 +101,9 @@ public sealed partial class Calibration : TrackingMutation
             CalibrationState state = !IsActive
                 ? CalibrationState.Off
                 : learned > 0 && learned == started ? CalibrationState.Ready : CalibrationState.Learning;
-            return new CalibrationStatus(state, aggregate, learned, total);
+            float eyeLeftMax = CalData.EyeOpennessLeft.Progress > 0f ? CalData.EyeOpennessLeft.Max : 0f;
+            float eyeRightMax = CalData.EyeOpennessRight.Progress > 0f ? CalData.EyeOpennessRight.Max : 0f;
+            return new CalibrationStatus(state, aggregate, learned, total, started, adjusted, pinnedHigh, eyeLeftMax, eyeRightMax);
         }
     }
 
@@ -97,16 +126,84 @@ public sealed partial class Calibration : TrackingMutation
 
     public override void Initialize(UnifiedTrackingData data) => CalData ??= new();
 
+    internal bool ConsumeDirty()
+    {
+        if (Interlocked.Exchange(ref _dirty, 0) == 0)
+        {
+            return false;
+        }
+
+        Interlocked.Increment(ref _saveGeneration);
+        return true;
+    }
+
+    internal void MarkDirty() => Volatile.Write(ref _dirty, 1);
+
+    internal void MarkClean()
+    {
+        Volatile.Write(ref _dirty, 0);
+        Interlocked.Increment(ref _saveGeneration);
+    }
+
     public override void MutateData(ref UnifiedTrackingData data)
     {
+        float dt = _clock.Measure(NowSeconds(), out _);
+        int saveGeneration = Volatile.Read(ref _saveGeneration);
+        bool dirty = false;
+
         IReadOnlyList<CalibrationParameter> shapes = CalData.Shapes;
         int count = Math.Min(shapes.Count, data.Shapes.Length);
         for (int i = 0; i < count; i++)
         {
             CalibrationParameter shape = shapes[i];
-            shape.UpdateCalibration(data.Shapes[i].Weight, ContinuousCalibration, Logger, FrameSeconds, StepDelta, WindowSize);
-            data.Shapes[i].Weight = shape.CalculateParameter(data.Shapes[i].Weight, CalibrationBlend);
+            if (shape.UpdateCalibration(
+                data.Shapes[i].Weight,
+                ContinuousCalibration,
+                Logger,
+                dt,
+                StepDelta,
+                WindowSize,
+                trackRestingFloor: true,
+                minAllowedMax: CalibrationParameter.MinShapeMax,
+                saveGeneration))
+            {
+                dirty = true;
+            }
+
+            data.Shapes[i].Weight = shape.CalculateParameter(data.Shapes[i].Weight, CalibrationBlend, SubtractRestingFloor);
         }
+
+        if (CalibrateEyes)
+        {
+            dirty |= CalibrateEyeOpenness(CalData.EyeOpennessLeft, ref data.Eye.Left.Openness, dt, saveGeneration);
+            dirty |= CalibrateEyeOpenness(CalData.EyeOpennessRight, ref data.Eye.Right.Openness, dt, saveGeneration);
+        }
+
+        if (dirty)
+        {
+            Volatile.Write(ref _dirty, 1);
+        }
+    }
+
+    private bool CalibrateEyeOpenness(CalibrationParameter eye, ref float openness, float dt, int saveGeneration)
+    {
+        bool dirty = eye.UpdateCalibration(
+            openness,
+            ContinuousCalibration,
+            Logger,
+            dt,
+            StepDelta,
+            WindowSize,
+            trackRestingFloor: false,
+            minAllowedMax: MinEyeOpennessMax,
+            saveGeneration);
+
+        openness = eye.CalculateParameter(
+            openness,
+            CalibrationBlend,
+            subtractFloor: false,
+            minEffectiveMax: MinEyeOpennessMax);
+        return dirty;
     }
 
     [MutationButton("Log Data", Developer = true, Advanced = true, Order = 40)]
@@ -125,13 +222,18 @@ public sealed partial class Calibration : TrackingMutation
         {
             float raw = live[i].Weight;
             float max = shapes[i].Max;
-            float weighted = shapes[i].CalculateParameter(raw, CalibrationBlend);
+            float weighted = shapes[i].CalculateParameter(raw, CalibrationBlend, SubtractRestingFloor);
             LogShape(Logger, (UnifiedExpressions)i, max, raw, weighted);
         }
     }
 
     [MutationButton("Reset Calibration", Confirm = true, Order = 25)]
-    public void ClearData() => CalData.Clear();
+    public void ClearData()
+    {
+        CalData.Clear();
+        ApplyWindowSize();
+        Volatile.Write(ref _dirty, 1);
+    }
 
     private void ApplyWindowSize()
     {
@@ -140,6 +242,9 @@ public sealed partial class Calibration : TrackingMutation
         {
             shapes[i].Resize(WindowSize);
         }
+
+        CalData.EyeOpennessLeft.Resize(WindowSize);
+        CalData.EyeOpennessRight.Resize(WindowSize);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Logging Calibration data: delta: {Delta} points: {Points}")]

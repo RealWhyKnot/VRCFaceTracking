@@ -6,7 +6,26 @@ public sealed class CalibrationData
 {
     public IReadOnlyList<CalibrationParameter> Shapes { get; set; } = CreateShapes();
 
-    public void Clear() => Shapes = CreateShapes();
+    public CalibrationParameter EyeOpennessLeft
+    {
+        get;
+        set => field = value ?? CreateEye("EyeOpennessLeft");
+    } = CreateEye("EyeOpennessLeft");
+
+    public CalibrationParameter EyeOpennessRight
+    {
+        get;
+        set => field = value ?? CreateEye("EyeOpennessRight");
+    } = CreateEye("EyeOpennessRight");
+
+    public void Clear()
+    {
+        Shapes = CreateShapes();
+        EyeOpennessLeft = CreateEye("EyeOpennessLeft");
+        EyeOpennessRight = CreateEye("EyeOpennessRight");
+    }
+
+    private static CalibrationParameter CreateEye(string name) => new() { Name = name };
 
     private static CalibrationParameter[] CreateShapes()
     {

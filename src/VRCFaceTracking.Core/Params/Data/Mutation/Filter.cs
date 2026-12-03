@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using VRCFaceTracking.Core.Params.Expressions;
 
 namespace VRCFaceTracking.Core.Params.Data.Mutation;
@@ -6,10 +7,12 @@ namespace VRCFaceTracking.Core.Params.Data.Mutation;
 public sealed class Filter : TrackingMutation
 {
     internal const float DefaultSmoothing = 0.5f;
-    internal const float DefaultMinCutoff = 1f;
-    internal const float DefaultBeta = 0.5f;
-    internal const float DefaultDerivativeCutoff = 0.1f;
+    internal const float DefaultMinCutoff = 2f;
+    internal const float DefaultBeta = 4f;
+    internal const float DefaultDerivativeCutoff = 2f;
+    internal const int CurrentTimingVersion = 1;
     private const float MinimumCutoff = 0.001f;
+    private const float LegacyDerivativeCutoffThreshold = 0.15f;
 
     private readonly EuroFilter[] _shapes;
     private readonly EuroFilter _gazeLeftX;
@@ -29,6 +32,9 @@ public sealed class Filter : TrackingMutation
 
     private float _minCutoff = DefaultMinCutoff;
     private float _beta = DefaultBeta;
+    private MutationFrameClock _clock;
+
+    internal Func<double> NowSeconds { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     public Filter()
     {
@@ -66,26 +72,46 @@ public sealed class Filter : TrackingMutation
         }
     } = DefaultSmoothing;
 
-    [MutationProperty("Minimum Cutoff", true, 0f, 2f, Developer = true, Advanced = true, Step = 0.01f)]
+    [MutationProperty("Minimum Cutoff", true, 0f, 10f, Developer = true, Advanced = true, Step = 0.01f)]
     public float MinCutoff
     {
         get => _minCutoff;
         set => _minCutoff = float.IsFinite(value) ? Math.Max(value, MinimumCutoff) : DefaultMinCutoff;
     }
 
-    [MutationProperty("Beta", true, Developer = true, Advanced = true, Step = 0.01f)]
+    [MutationProperty("Beta", true, 0f, 10f, Developer = true, Advanced = true, Step = 0.01f)]
     public float Beta
     {
         get => _beta;
         set => _beta = float.IsFinite(value) ? Math.Max(value, 0f) : DefaultBeta;
     }
 
-    [MutationProperty("Derivative Cutoff", true, Developer = true, Advanced = true, Step = 0.01f)]
+    [MutationProperty("Derivative Cutoff", true, 0f, 5f, Developer = true, Advanced = true, Step = 0.01f)]
     public float DerivativeCutoff
     {
         get;
         set => field = float.IsFinite(value) ? Math.Max(value, MinimumCutoff) : DefaultDerivativeCutoff;
     } = DefaultDerivativeCutoff;
+
+    public int TimingVersion { get; set; }
+
+    internal async Task MigrateTimingDefaultsAsync(CancellationToken cancellationToken)
+    {
+        if (TimingVersion >= CurrentTimingVersion)
+        {
+            return;
+        }
+
+        if (DerivativeCutoff <= LegacyDerivativeCutoffThreshold)
+        {
+            DerivativeCutoff = DefaultDerivativeCutoff;
+            _minCutoff = MinCutoffFor(Smoothing);
+            _beta = BetaFor(Smoothing);
+        }
+
+        TimingVersion = CurrentTimingVersion;
+        await SaveAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     internal static float MinCutoffFor(float smoothing) => DefaultMinCutoff * MathF.Pow(2f, 1f - (2f * SanitizeSmoothing(smoothing)));
 
@@ -101,26 +127,28 @@ public sealed class Filter : TrackingMutation
 
     public override void MutateData(ref UnifiedTrackingData data)
     {
+        float dt = _clock.Measure(NowSeconds(), out bool reset);
+
         for (int i = 0; i < _shapes.Length; i++)
         {
-            data.Shapes[i].Weight = _shapes[i].Apply(data.Shapes[i].Weight);
+            data.Shapes[i].Weight = _shapes[i].Apply(data.Shapes[i].Weight, dt, reset);
         }
 
-        data.Eye.Left.Openness = _opennessLeft.Apply(data.Eye.Left.Openness);
-        data.Eye.Left.PupilDiameter_MM = _pupilLeft.Apply(data.Eye.Left.PupilDiameter_MM);
-        data.Eye.Left.Gaze.x = _gazeLeftX.Apply(data.Eye.Left.Gaze.x);
-        data.Eye.Left.Gaze.y = _gazeLeftY.Apply(data.Eye.Left.Gaze.y);
+        data.Eye.Left.Openness = _opennessLeft.Apply(data.Eye.Left.Openness, dt, reset);
+        data.Eye.Left.PupilDiameter_MM = _pupilLeft.Apply(data.Eye.Left.PupilDiameter_MM, dt, reset);
+        data.Eye.Left.Gaze.x = _gazeLeftX.Apply(data.Eye.Left.Gaze.x, dt, reset);
+        data.Eye.Left.Gaze.y = _gazeLeftY.Apply(data.Eye.Left.Gaze.y, dt, reset);
 
-        data.Eye.Right.Openness = _opennessRight.Apply(data.Eye.Right.Openness);
-        data.Eye.Right.PupilDiameter_MM = _pupilRight.Apply(data.Eye.Right.PupilDiameter_MM);
-        data.Eye.Right.Gaze.x = _gazeRightX.Apply(data.Eye.Right.Gaze.x);
-        data.Eye.Right.Gaze.y = _gazeRightY.Apply(data.Eye.Right.Gaze.y);
+        data.Eye.Right.Openness = _opennessRight.Apply(data.Eye.Right.Openness, dt, reset);
+        data.Eye.Right.PupilDiameter_MM = _pupilRight.Apply(data.Eye.Right.PupilDiameter_MM, dt, reset);
+        data.Eye.Right.Gaze.x = _gazeRightX.Apply(data.Eye.Right.Gaze.x, dt, reset);
+        data.Eye.Right.Gaze.y = _gazeRightY.Apply(data.Eye.Right.Gaze.y, dt, reset);
 
-        data.Head.HeadYaw = _headYaw.Apply(data.Head.HeadYaw);
-        data.Head.HeadPitch = _headPitch.Apply(data.Head.HeadPitch);
-        data.Head.HeadRoll = _headRoll.Apply(data.Head.HeadRoll);
-        data.Head.HeadPosX = _headPosX.Apply(data.Head.HeadPosX);
-        data.Head.HeadPosY = _headPosY.Apply(data.Head.HeadPosY);
-        data.Head.HeadPosZ = _headPosZ.Apply(data.Head.HeadPosZ);
+        data.Head.HeadYaw = _headYaw.Apply(data.Head.HeadYaw, dt, reset);
+        data.Head.HeadPitch = _headPitch.Apply(data.Head.HeadPitch, dt, reset);
+        data.Head.HeadRoll = _headRoll.Apply(data.Head.HeadRoll, dt, reset);
+        data.Head.HeadPosX = _headPosX.Apply(data.Head.HeadPosX, dt, reset);
+        data.Head.HeadPosY = _headPosY.Apply(data.Head.HeadPosY, dt, reset);
+        data.Head.HeadPosZ = _headPosZ.Apply(data.Head.HeadPosZ, dt, reset);
     }
 }

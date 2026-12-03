@@ -130,9 +130,9 @@ public sealed partial class MutationSettingsFixesTests
         Filter loaded = (await JsonText.ToObjectAsync<Filter>(Saved, CancellationToken.None))!;
 
         Assert.True(loaded.IsActive);
-        Assert.Equal(1f, loaded.MinCutoff);
-        Assert.Equal(0.5f, loaded.Beta);
-        Assert.Equal(0.1f, loaded.DerivativeCutoff);
+        Assert.Equal(2f, loaded.MinCutoff);
+        Assert.Equal(4f, loaded.Beta);
+        Assert.Equal(2f, loaded.DerivativeCutoff);
         Assert.Equal(0.5f, loaded.Smoothing);
     }
 
@@ -142,9 +142,36 @@ public sealed partial class MutationSettingsFixesTests
         var filter = new Filter();
 
         Assert.Equal(0.5f, filter.Smoothing);
-        Assert.Equal(1f, filter.MinCutoff, 4);
-        Assert.Equal(0.5f, filter.Beta, 4);
-        Assert.Equal(0.1f, filter.DerivativeCutoff, 4);
+        Assert.Equal(2f, filter.MinCutoff, 4);
+        Assert.Equal(4f, filter.Beta, 4);
+        Assert.Equal(2f, filter.DerivativeCutoff, 4);
+    }
+
+    [Fact]
+    public async Task LegacyFilterSettingsMigrateOnceWithoutOverwritingCustomChoices()
+    {
+        const string LegacySaved = "{\"minCutoff\":1.0,\"beta\":0.5,\"derivativeCutoff\":0.1,\"smoothing\":0.5}";
+        Dictionary<string, string> store = [];
+        var settings = new SavedSettings(store);
+
+        Filter loaded = (await JsonText.ToObjectAsync<Filter>(LegacySaved, CancellationToken.None))!;
+        loaded.LocalSettingsService = settings;
+        await loaded.MigrateTimingDefaultsAsync(CancellationToken.None);
+
+        Assert.Equal(Filter.CurrentTimingVersion, loaded.TimingVersion);
+        Assert.Equal(2f, loaded.MinCutoff, 4);
+        Assert.Equal(4f, loaded.Beta, 4);
+        Assert.Equal(2f, loaded.DerivativeCutoff, 4);
+        Assert.Contains(loaded.Name, store);
+
+        loaded.MinCutoff = 0.8f;
+        loaded.Beta = 0.3f;
+        loaded.DerivativeCutoff = 0.1f;
+        await loaded.MigrateTimingDefaultsAsync(CancellationToken.None);
+
+        Assert.Equal(0.8f, loaded.MinCutoff, 4);
+        Assert.Equal(0.3f, loaded.Beta, 4);
+        Assert.Equal(0.1f, loaded.DerivativeCutoff, 4);
     }
 
     [Fact]
@@ -158,8 +185,8 @@ public sealed partial class MutationSettingsFixesTests
             filter.Smoothing = smoothing;
             Assert.True(filter.MinCutoff < previousCutoff);
             Assert.True(filter.Beta < previousBeta);
-            Assert.InRange(filter.MinCutoff, 0.5f, 2f);
-            Assert.InRange(filter.Beta, 0.25f, 1f);
+            Assert.InRange(filter.MinCutoff, 1f, 4f);
+            Assert.InRange(filter.Beta, 2f, 8f);
             previousCutoff = filter.MinCutoff;
             previousBeta = filter.Beta;
         }
@@ -181,10 +208,15 @@ public sealed partial class MutationSettingsFixesTests
     {
         static float Settle(float smoothing)
         {
-            var filter = new Filter { Smoothing = smoothing };
+            double now = 0;
+            var filter = new Filter { Smoothing = smoothing, NowSeconds = () => now };
             var data = new UnifiedTrackingData();
+            SetShape(data, UnifiedExpressions.JawOpen, 0f);
+            filter.MutateData(ref data);
+
             for (int i = 0; i < 3; i++)
             {
+                now += 1.0 / 60.0;
                 SetShape(data, UnifiedExpressions.JawOpen, 1f);
                 filter.MutateData(ref data);
             }
@@ -230,10 +262,12 @@ public sealed partial class MutationSettingsFixesTests
     [Fact]
     public void CalibrationWindowSizeResizesRuntimeBuffers()
     {
-        var calibration = new Calibration { IsActive = true };
+        double now = 0;
+        var calibration = new Calibration { IsActive = true, NowSeconds = () => now };
         var data = new UnifiedTrackingData();
         for (int i = 0; i < 20; i++)
         {
+            now += 0.06;
             SetShape(data, UnifiedExpressions.JawOpen, 0.1f + (i * 0.04f));
             calibration.MutateData(ref data);
         }
@@ -244,12 +278,14 @@ public sealed partial class MutationSettingsFixesTests
 
         float last = 0.1f + (19 * 0.04f);
         calibration.WindowSize = 32;
+        now += 0.06;
         SetShape(data, UnifiedExpressions.JawOpen, last);
         calibration.MutateData(ref data);
 
         Assert.Equal(20 / 32f, jaw.Progress, 4);
 
         calibration.WindowSize = 8;
+        now += 0.06;
         SetShape(data, UnifiedExpressions.JawOpen, last);
         calibration.MutateData(ref data);
 
@@ -270,10 +306,12 @@ public sealed partial class MutationSettingsFixesTests
     {
         static float Fill(int window)
         {
-            var calibration = new Calibration { IsActive = true, WindowSize = window };
+            double now = 0;
+            var calibration = new Calibration { IsActive = true, WindowSize = window, NowSeconds = () => now };
             var data = new UnifiedTrackingData();
             for (int i = 0; i < 16; i++)
             {
+                now += 0.06;
                 SetShape(data, UnifiedExpressions.JawOpen, 0.1f + (i * 0.05f));
                 calibration.MutateData(ref data);
             }

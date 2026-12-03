@@ -136,22 +136,22 @@ public sealed class AvatarGapDisplayTests
         {
             osc.GapReport = null;
             card.Refresh();
-            Assert.False(card.HasGap);
+            Assert.False(card.HasNote);
 
             osc.GapReport = Report(covered: 3, filled: 2, missing: 0);
             card.Refresh();
-            Assert.True(card.HasGap);
-            Assert.Equal("2 tracked shapes missing on avatar (2 filled)", card.GapText);
-            Assert.False(eyes.HasGap);
+            Assert.True(card.HasNote);
+            Assert.Equal("2 tracked shapes missing on avatar (2 filled)", card.NoteText);
+            Assert.False(eyes.HasNote);
             Assert.False(card.ShowDescription);
             Assert.True(eyes.ShowDescription);
 
             osc.GapReport = Report(covered: 6);
             card.RefreshStatus();
-            Assert.Equal(Resources.AvatarGap_AllSupported, card.GapText);
+            Assert.Equal(Resources.AvatarGap_AllSupported, card.NoteText);
 
             card.IsOn = false;
-            Assert.False(card.HasGap);
+            Assert.False(card.HasNote);
         }
         finally
         {

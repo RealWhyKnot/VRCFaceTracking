@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using VRCFaceTracking.Controls;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Params.Data.Mutation;
+using VRCFaceTracking.Helpers;
 using VRCFaceTracking.Strings;
 using VRCFaceTracking.ViewModels;
 using VRCFaceTracking.Views;
@@ -187,6 +188,97 @@ public sealed partial class MutatorPageTests
         Assert.All(inputs.OfType<NumberField>(), c => Assert.False(string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(c))));
         Assert.All(page.GetVisualDescendants().OfType<ToggleSwitch>().Where(t => t.IsEffectivelyVisible), t => Assert.False(string.IsNullOrWhiteSpace(Avalonia.Automation.AutomationProperties.GetName(t))));
         Close(window);
+    }
+
+    [AvaloniaFact]
+    public void CalibrationTogglesHavePlainLabelsAndTips()
+    {
+        (UnifiedTrackingMutator mutator, MutatorViewModel model) = Load();
+        Prepare(mutator);
+        ToggleRowViewModel eyes = Toggle(model, TrackingCard.Calibration, nameof(Calibration.CalibrateEyes));
+        ToggleRowViewModel floor = Toggle(model, TrackingCard.Calibration, nameof(Calibration.SubtractRestingFloor));
+
+        Assert.Equal(Resources.Tracking_Calibration_CalibrateEyes, eyes.Label);
+        Assert.Equal(Resources.Tracking_Calibration_CalibrateEyes_Tip, eyes.Tip);
+        Assert.Equal(Resources.Tracking_Calibration_SubtractRestingFloor, floor.Label);
+        Assert.Equal(Resources.Tracking_Calibration_SubtractRestingFloor_Tip, floor.Tip);
+        Assert.False(eyes.IsAdvanced);
+        Assert.True(floor.IsAdvanced);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1280, 800)]
+    [InlineData(900, 600)]
+    public void CalibrationHealthLineFollowsLearningAndStartOver(double width, double height)
+    {
+        (UnifiedTrackingMutator mutator, MutatorViewModel model) = Load();
+        Prepare(mutator);
+        Calibration calibration = Unit<Calibration>(mutator);
+        calibration.ClearData();
+        calibration.CalibrateEyes = true;
+        calibration.SubtractRestingFloor = true;
+        TrackingCardViewModel card = model.FindCard(TrackingCard.Calibration)!;
+        card.IsMoreOpen = true;
+        card.Refresh();
+        var page = new MutatorPage(model);
+        Window window = Show(page, width, height);
+
+        try
+        {
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), block => block.IsEffectivelyVisible && string.Equals(block.Text, Resources.Tracking_Calibration_SubtractRestingFloor, StringComparison.Ordinal));
+            AssertCalibrationLine(page, card, card.Description);
+
+            int count = SeedCalibration(calibration, fitted: 12);
+            string eyes = TrackingText.Format(Resources.CalibrationHealth_Eyes, 89, 64);
+            AssertCalibrationLine(page, card, Joined(TrackingText.Format(Resources.CalibrationHealth_Ready, count, 12), eyes));
+
+            SeedCalibration(calibration, fitted: 2);
+            AssertCalibrationLine(page, card, Joined(Joined(TrackingText.Format(Resources.CalibrationHealth_Ready, count, 2), eyes), Resources.CalibrationHealth_Pinned));
+
+            calibration.CalibrateEyes = false;
+            calibration.CalData.Shapes[0].Progress = 0.5f;
+            AssertCalibrationLine(page, card, TrackingText.Format(Resources.CalibrationHealth_Learning, count - 1, count));
+
+            calibration.ClearData();
+            AssertCalibrationLine(page, card, card.Description);
+            Assert.False(card.HasNote);
+            Assert.True(card.ShowDescription);
+        }
+        finally
+        {
+            Close(window);
+        }
+    }
+
+    private static string Joined(string first, string second) => TrackingText.Format(Resources.CalibrationHealth_Join, first, second);
+
+    private static int SeedCalibration(Calibration calibration, int fitted)
+    {
+        IReadOnlyList<CalibrationParameter> shapes = calibration.CalData.Shapes;
+        for (int index = 0; index < shapes.Count; index++)
+        {
+            shapes[index].Progress = 1f;
+            shapes[index].Max = index < fitted ? 0.7f : 1f;
+        }
+
+        calibration.CalData.EyeOpennessLeft.Progress = 1f;
+        calibration.CalData.EyeOpennessLeft.Max = 0.89f;
+        calibration.CalData.EyeOpennessRight.Progress = 1f;
+        calibration.CalData.EyeOpennessRight.Max = 0.64f;
+        return shapes.Count;
+    }
+
+    private static void AssertCalibrationLine(MutatorPage page, TrackingCardViewModel card, string expected)
+    {
+        card.RefreshStatus();
+        Settle();
+        TextBlock[] lines =
+        [
+            .. page.GetVisualDescendants().OfType<TextBlock>()
+                .Where(block => block.IsEffectivelyVisible && block.Classes.Contains("tracking-card-description") && ReferenceEquals(block.DataContext, card)),
+        ];
+        Assert.Equal(expected, Assert.Single(lines).Text);
+        AssertNothingSpillsSideways(page);
     }
 
     private static void AssertNothingSpillsSideways(MutatorPage page)

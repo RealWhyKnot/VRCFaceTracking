@@ -10,6 +10,7 @@ public sealed partial class Correctors : TrackingMutation
     public override string Name => "Unified Correctors";
     public override string Description => "Processes data to conform to Unified Expressions.";
     public override MutationPriority Priority => MutationPriority.Postprocessor;
+    public override int Order => 30;
     public override int PageOrder => 6;
     public override bool IsActive { get; set; } = true;
 

@@ -402,7 +402,10 @@ public sealed class LogHygieneTests : IDisposable
 
         Assert.Single(logger.Entries, entry => entry.Level == LogLevel.Information && entry.Message.Contains("not ready yet", StringComparison.Ordinal));
         Assert.DoesNotContain(logger.Entries, entry => entry.Level >= LogLevel.Warning);
-        Assert.Equal(2, logger.Entries.Count(entry => entry.Level == LogLevel.Debug && entry.Exception is HttpRequestException));
+        Assert.Equal(2, logger.Entries.Count(entry =>
+            entry.Level == LogLevel.Debug
+            && entry.Exception is null
+            && entry.Message.Contains("404", StringComparison.Ordinal)));
 
         parser.NotifyAvatarChanged();
         Assert.Null(await parser.ParseAvatarAsync(cts.Token));
