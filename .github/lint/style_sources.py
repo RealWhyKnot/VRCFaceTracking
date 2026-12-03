@@ -80,7 +80,7 @@ RUST_EXPECT_CLOSE = re.compile(r"\s*\]")
 RUST_EXPECT_LINT = re.compile(r"[a-z][a-z0-9_]*(?:\s*::\s*[a-z][a-z0-9_]*)?")
 RUST_REASON_KEY = re.compile(r"reason\s*=")
 RUST_REASON = re.compile(r'reason\s*=\s*(?:"((?:[^"\\]|\\.)*)"|r(#*)"(.*?)"\2)', re.DOTALL)
-RUST_GENERICS = re.compile(r"\b(?:(?:fn|struct|enum|union|trait|type)\s+(?:r#|\$)?\w+\s*|impl\s*|for\s*)<")
+RUST_GENERICS = re.compile(r"\b(?:(?:fn|struct|enum|union|trait|type)\s+(?:r#|\$)?\w+\s*<|impl\s*<|for\s*<(?=\s*'))")
 RUST_GENERIC_PARAM = re.compile(
     r"\s*(?:#\[[^\]]*\]\s*)*(?:(?P<lifetime>'\w+)|const\s+(?P<constant>\w+)|(?:r#)?(?P<type>\w+))",
 )
@@ -89,12 +89,16 @@ RUST_METAVARIABLE = re.compile(
     r"(?P<metavariable>\$\w+)\s*:\s*"
     r"(?:block|expr(?:_2021)?|ident|item|lifetime|literal|meta|pat(?:_param)?|path|stmt|tt|ty|vis)\b",
 )
+RUST_MACRO_RULES = re.compile(r"(?<![.#$])\bmacro_rules\s*!\s*(?:r#)?\w+\s*[\{\(\[]")
+RUST_MACRO_LET = re.compile(r"(?<![.#$])\blet\s+(?:(?:ref\s+)?(?:mut\s+)?)?(?:r#)?(?P<binding>[^\W\d]\w*)(?=\s*[:=;])")
+RUST_MACRO_CLOSERS: dict[str, str] = {"{": "}", "(": ")", "[": "]"}
 RUST_NAME_KINDS: dict[str, str] = {
     "lifetime": "lifetime",
     "constant": "const parameter",
     "type": "type parameter",
     "label": "loop label",
     "metavariable": "macro metavariable",
+    "binding": "binding",
 }
 OPENERS = "([{"
 CLOSERS = ")]}"
@@ -219,6 +223,32 @@ def rust_name_finding(path: str, scan: Scan, match: re.Match[str]) -> Finding | 
     return Finding(path, line, f"single-letter {RUST_NAME_KINDS[kind]} {match[kind]}; spell the name out (GEN-8)")
 
 
+def find_matching_delimiter(code: str, start: int) -> int:
+    opener = code[start]
+    closer = RUST_MACRO_CLOSERS[opener]
+    depth = 0
+    for position in range(start, len(code)):
+        char = code[position]
+        if char == opener:
+            depth += 1
+        elif char == closer:
+            depth -= 1
+            if depth == 0:
+                return position
+    return len(code) - 1
+
+
+def macro_let_matches(code: str) -> list[re.Match[str]]:
+    matches: list[re.Match[str]] = []
+    cursor = 0
+    while (macro := RUST_MACRO_RULES.search(code, cursor)) is not None:
+        open_index = macro.end() - 1
+        close_index = find_matching_delimiter(code, open_index)
+        matches.extend(RUST_MACRO_LET.finditer(code, open_index + 1, close_index))
+        cursor = close_index + 1
+    return matches
+
+
 def rust_name_findings(path: str, scan: Scan, code: str) -> list[Finding]:
     matches = [
         RUST_GENERIC_PARAM.match(code, part.begin, part.end)
@@ -227,8 +257,9 @@ def rust_name_findings(path: str, scan: Scan, code: str) -> list[Finding]:
     ]
     matches.extend(RUST_LABEL.finditer(code))
     matches.extend(RUST_METAVARIABLE.finditer(code))
+    matches.extend(macro_let_matches(code))
     findings = (rust_name_finding(path, scan, match) for match in matches if match is not None)
-    return [finding for finding in findings if finding is not None]
+    return list(dict.fromkeys(finding for finding in findings if finding is not None))
 
 
 @dataclass(frozen=True, slots=True)
