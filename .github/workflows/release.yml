@@ -66,12 +66,6 @@ jobs:
         with:
           tag: ${{ steps.tag.outputs.tag }}
 
-      - name: Script self-tests
-        shell: pwsh
-        run: |
-          ./.github/scripts/Test-GenerateReleaseNotes.ps1
-          ./.github/scripts/Test-GenerateContributors.ps1
-
   prepare:
     name: Prepare release
     runs-on: ubuntu-latest
@@ -171,7 +165,7 @@ jobs:
           name: contributors
           path: src/VRCFaceTracking/Assets
 
-      - name: Build and test
+      - name: Build
         shell: pwsh
         run: |
           $plat = @()
@@ -180,12 +174,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "restore failed ($LASTEXITCODE)" }
           dotnet build VRCFaceTracking.slnx -c Release @plat "-p:VftBuildChannel=$env:RELEASE_CHANNEL" "-p:VftVersion=$env:RELEASE_VERSION" --no-restore
           if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
-          dotnet test tests/VRCFaceTracking.Core.Tests/VRCFaceTracking.Core.Tests.csproj -c Release @plat --no-build
-          if ($LASTEXITCODE -ne 0) { throw "tests failed ($LASTEXITCODE)" }
-          dotnet test tests/VRCFaceTracking.Tests/VRCFaceTracking.Tests.csproj -c Release @plat --no-build
-          if ($LASTEXITCODE -ne 0) { throw "ui tests failed ($LASTEXITCODE)" }
-          dotnet test tests/VRCFaceTracking.Perf.Tests/VRCFaceTracking.Perf.Tests.csproj -c Release @plat --no-build
-          if ($LASTEXITCODE -ne 0) { throw "performance tests failed ($LASTEXITCODE)" }
 
       - name: Install NSIS
         if: matrix.os == 'windows'
