@@ -70,7 +70,7 @@ public sealed partial class OscQueryConfigParser : IDisposable
                 LogAvatarConfigNotReady(_parserLogger);
             }
 
-            LogAvatarConfigNotReadyDetail(_parserLogger, e, _multicastDnsService.VrchatClientEndpoint);
+            LogAvatarConfigNotReadyDetail(_parserLogger, _multicastDnsService.VrchatClientEndpoint, e.Message);
             return new OscQueryLoadResult(Avatar: null, NotFound: true);
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or IOException or UnauthorizedAccessException
@@ -117,8 +117,8 @@ public sealed partial class OscQueryConfigParser : IDisposable
     [LoggerMessage(Level = LogLevel.Information, Message = "Avatar OSCQuery config not ready yet")]
     private static partial void LogAvatarConfigNotReady(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Avatar OSCQuery config at {Endpoint} returned 404")]
-    private static partial void LogAvatarConfigNotReadyDetail(ILogger logger, Exception exception, IPEndPoint? endpoint);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Avatar OSCQuery config at {Endpoint} not ready: {Message}")]
+    private static partial void LogAvatarConfigNotReadyDetail(ILogger logger, IPEndPoint? endpoint, string message);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to parse OSCQuery avatar config from {Endpoint}")]
     private static partial void LogFailedParseOSCQueryAvatarConfig(ILogger logger, Exception exception, IPEndPoint? endpoint);

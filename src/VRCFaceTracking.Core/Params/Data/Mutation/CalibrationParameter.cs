@@ -4,13 +4,37 @@ namespace VRCFaceTracking.Core.Params.Data.Mutation;
 
 public sealed partial class CalibrationParameter
 {
+    internal const float MinSampleIntervalSeconds = 0.05f;
+    internal const float MinShapeMax = 0.05f;
+    internal const float MinSpanAboveFloor = 0.10f;
+    internal const float MaxRestingFloor = 0.30f;
+
+    private const float DecayTauSeconds = 120f;
+    private const float MaxSampleElapsedSeconds = 1f;
+    private const float StepScaleSeconds = 0.1f;
+    private const float MinActiveSignal = 0.02f;
+    private const float RestingSnapZero = 0.005f;
+    private const float RestingCalmVelocityPerSecond = 0.5f;
+    private const float RestingDropTauSeconds = 0.5f;
+    private const float RestingRiseTauSeconds = 30f;
+    private const float DirtyEpsilon = 0.002f;
+    private const int StackAllocLimit = 256;
+
     private float[] _dataPoints = new float[Calibration.DefaultWindowSize];
+    private float[]? _sortBuffer;
     private float _progress;
     private int _rollingIndex;
     private int _fixedIndex;
+    private int _validSamples;
     private bool _finished;
     private bool _restored;
-    private float _currentStep;
+    private float _lastSampleValue;
+    private float _prevValue = float.NaN;
+    private float _sinceLastSample = float.PositiveInfinity;
+    private float _savedMax;
+    private float _savedMin;
+    private float _savedProgress;
+    private int _snapshotGeneration = -1;
 
     public string Name { get; set; } = string.Empty;
 
@@ -20,15 +44,18 @@ public sealed partial class CalibrationParameter
         set
         {
             _progress = float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : 0f;
-            if (_fixedIndex == 0 && _progress > 0f)
+            if ((_fixedIndex == 0 || _restored) && _progress > 0f)
             {
                 _fixedIndex = Math.Clamp((int)MathF.Round(_progress * _dataPoints.Length), 0, _dataPoints.Length);
+                _finished = _fixedIndex >= _dataPoints.Length;
                 _restored = true;
             }
         }
     }
 
     public float Max { get; set; }
+
+    public float Min { get; set; }
 
     public void Resize(int windowSize)
     {
@@ -42,32 +69,68 @@ public sealed partial class CalibrationParameter
             _dataPoints = new float[windowSize];
             _fixedIndex = Math.Clamp((int)MathF.Round(_progress * windowSize), 0, windowSize);
             _rollingIndex = _fixedIndex % windowSize;
-            _finished = false;
+            _validSamples = 0;
+            _finished = _fixedIndex >= windowSize;
             return;
         }
 
         int old = _dataPoints.Length;
-        int kept = Math.Min(Math.Min(_fixedIndex, old), windowSize);
+        int keptProgress = Math.Min(Math.Min(_fixedIndex, old), windowSize);
+        int keptValid = Math.Min(Math.Min(_validSamples, old), windowSize);
         float[] resized = new float[windowSize];
-        for (int i = 0; i < kept; i++)
+        for (int i = 0; i < keptValid; i++)
         {
-            resized[kept - 1 - i] = _dataPoints[(((_rollingIndex - 1 - i) % old) + old) % old];
+            resized[keptValid - 1 - i] = _dataPoints[(((_rollingIndex - 1 - i) % old) + old) % old];
         }
 
         _dataPoints = resized;
-        _fixedIndex = kept;
-        _rollingIndex = kept % windowSize;
-        _finished = false;
-        _progress = kept / (float)windowSize;
+        _fixedIndex = keptProgress;
+        _validSamples = keptValid;
+        _rollingIndex = keptValid % windowSize;
+        _finished = _fixedIndex >= windowSize;
+        _progress = keptProgress / (float)windowSize;
     }
 
-    public void UpdateCalibration(float currentValue, bool continuous, ILogger logger, float deltaTime, float stepDelta, int windowSize)
+    public void UpdateCalibration(float currentValue, bool continuous, ILogger logger, float deltaTime, float stepDelta, int windowSize) =>
+        UpdateCalibration(currentValue, continuous, logger, deltaTime, stepDelta, windowSize, trackRestingFloor: true, minAllowedMax: MinShapeMax);
+
+    internal bool UpdateCalibration(
+        float currentValue,
+        bool continuous,
+        ILogger logger,
+        float deltaTime,
+        float stepDelta,
+        int windowSize,
+        bool trackRestingFloor,
+        float minAllowedMax,
+        int saveGeneration = 0)
     {
         Resize(windowSize);
-        float step = stepDelta * deltaTime;
-        if (float.IsNaN(_currentStep) || Math.Abs(currentValue - _currentStep) >= step)
+        EnsureSavedSnapshot(saveGeneration);
+
+        float dt = float.IsFinite(deltaTime) && deltaTime > 0f ? deltaTime : MutationFrameClock.NominalFrameSeconds;
+        if (trackRestingFloor)
         {
+            UpdateRestingFloor(currentValue, dt);
+        }
+
+        if (float.IsFinite(_sinceLastSample))
+        {
+            _sinceLastSample += dt;
+        }
+
+        float minDelta = stepDelta * StepScaleSeconds;
+        if (float.IsFinite(currentValue)
+            && _sinceLastSample >= MinSampleIntervalSeconds
+            && Math.Abs(currentValue - _lastSampleValue) >= minDelta)
+        {
+            float sampleElapsed = float.IsFinite(_sinceLastSample)
+                ? Math.Clamp(_sinceLastSample, MinSampleIntervalSeconds, MaxSampleElapsedSeconds)
+                : MinSampleIntervalSeconds;
+            _sinceLastSample = 0f;
+            _lastSampleValue = currentValue;
             _restored = false;
+
             if (_fixedIndex < _dataPoints.Length)
             {
                 _fixedIndex++;
@@ -79,41 +142,182 @@ public sealed partial class CalibrationParameter
                 _finished = true;
             }
 
-            _dataPoints[_rollingIndex] = currentValue;
             if (!_finished || continuous)
             {
+                _dataPoints[_rollingIndex] = currentValue;
                 _rollingIndex = (_rollingIndex + 1) % _dataPoints.Length;
-                UpdateMax();
+                if (_validSamples < _dataPoints.Length)
+                {
+                    _validSamples++;
+                }
+
+                UpdateMax(continuous, sampleElapsed, minAllowedMax);
             }
         }
 
-        _currentStep = MathF.Floor(currentValue / step) * step;
+        return HasSignificantChange();
     }
 
-    public float CalculateParameter(float currentValue, float blend)
+    public float CalculateParameter(float currentValue, float blend) =>
+        CalculateParameter(currentValue, blend, subtractFloor: true, minEffectiveMax: 0f);
+
+    public float CalculateParameter(float currentValue, float blend, bool subtractFloor, float minEffectiveMax = 0f)
     {
-        if (float.IsNaN(currentValue) || Max == 0f)
+        if (!float.IsFinite(currentValue))
         {
             return currentValue;
         }
 
-        float confidence = blend * Progress;
-        float adjustedValue = (confidence * (currentValue / Max)) + ((1 - confidence) * currentValue);
+        float clampedInput = Math.Clamp(currentValue, 0f, 1f);
+        if (!float.IsFinite(Max) || Max <= 0f || Max < minEffectiveMax)
+        {
+            return clampedInput;
+        }
 
-        return float.IsFinite(adjustedValue) ? adjustedValue : currentValue;
+        float floor = subtractFloor && float.IsFinite(Min) && Min > 0f && Max - Min >= MinSpanAboveFloor ? Min : 0f;
+        float span = Max - floor;
+        float normalized = span > 1e-4f
+            ? Math.Clamp((currentValue - floor) / span, 0f, 1f)
+            : clampedInput;
+
+        float confidence = Math.Clamp(blend, 0f, 1f) * Progress;
+        float adjustedValue = (confidence * normalized) + ((1f - confidence) * clampedInput);
+        return float.IsFinite(adjustedValue) ? Math.Clamp(adjustedValue, 0f, 1f) : clampedInput;
     }
 
-    private void UpdateMax()
+    private void UpdateMax(bool continuous, float sampleElapsed, float minAllowedMax)
     {
-        if (_fixedIndex >= 0.1f * _dataPoints.Length)
+        int minSamples = Math.Max(4, (int)MathF.Ceiling(0.1f * _dataPoints.Length));
+        if (_validSamples < minSamples)
         {
-            float windowMax = _dataPoints.Max();
-            if (windowMax > Max)
+            return;
+        }
+
+        float windowHigh = ComputeHighPercentile();
+        if (!float.IsFinite(Max) || Max < 0f)
+        {
+            Max = 0f;
+        }
+
+        if (windowHigh > Max)
+        {
+            Max = windowHigh;
+            return;
+        }
+
+        if (continuous && _validSamples >= _dataPoints.Length && windowHigh >= MinActiveSignal && windowHigh < Max)
+        {
+            float floorLimit = Math.Max(Min + MinSpanAboveFloor, minAllowedMax);
+            if (Max > floorLimit)
             {
-                Max = windowMax;
+                float alpha = 1f - MathF.Exp(-sampleElapsed / DecayTauSeconds);
+                Max = Math.Max(Max + (alpha * (windowHigh - Max)), floorLimit);
             }
         }
     }
+
+    private float ComputeHighPercentile()
+    {
+        int count = _validSamples;
+        Span<float> scratch = count <= StackAllocLimit
+            ? stackalloc float[count]
+            : GetSortBuffer(count);
+
+        CopyValidSamples(scratch);
+        scratch.Sort();
+        int index = (int)MathF.Floor(0.98f * (count - 1));
+        return scratch[index];
+    }
+
+    private void CopyValidSamples(Span<float> destination)
+    {
+        int count = _validSamples;
+        int len = _dataPoints.Length;
+        if (count == len)
+        {
+            _dataPoints.AsSpan().CopyTo(destination);
+            return;
+        }
+
+        int start = _rollingIndex - count;
+        if (start >= 0)
+        {
+            _dataPoints.AsSpan(start, count).CopyTo(destination);
+            return;
+        }
+
+        int tail = -start;
+        _dataPoints.AsSpan(len + start, tail).CopyTo(destination);
+        _dataPoints.AsSpan(0, _rollingIndex).CopyTo(destination[tail..]);
+    }
+
+    private Span<float> GetSortBuffer(int count)
+    {
+        if (_sortBuffer is null || _sortBuffer.Length < count)
+        {
+            _sortBuffer = new float[count];
+        }
+
+        return _sortBuffer.AsSpan(0, count);
+    }
+
+    private void UpdateRestingFloor(float currentValue, float deltaTime)
+    {
+        if (!float.IsFinite(currentValue))
+        {
+            return;
+        }
+
+        float clamped = Math.Clamp(currentValue, 0f, 1f);
+        if (!float.IsFinite(Min) || Min < 0f)
+        {
+            Min = 0f;
+        }
+
+        if (clamped <= RestingSnapZero)
+        {
+            Min = 0f;
+        }
+        else if (clamped < Min)
+        {
+            float dropAlpha = 1f - MathF.Exp(-deltaTime / RestingDropTauSeconds);
+            Min += dropAlpha * (clamped - Min);
+            if (Min <= RestingSnapZero)
+            {
+                Min = 0f;
+            }
+        }
+        else if (!float.IsNaN(_prevValue) && MathF.Abs(clamped - _prevValue) / deltaTime <= RestingCalmVelocityPerSecond)
+        {
+            float ceiling = Max > 0f
+                ? Math.Min(MaxRestingFloor, Math.Max(0f, Max - MinSpanAboveFloor))
+                : MaxRestingFloor;
+            float target = Math.Min(clamped, ceiling);
+            if (target > Min)
+            {
+                float riseAlpha = 1f - MathF.Exp(-deltaTime / RestingRiseTauSeconds);
+                Min = Math.Min(Min + (riseAlpha * (target - Min)), ceiling);
+            }
+        }
+
+        _prevValue = clamped;
+    }
+
+    private void EnsureSavedSnapshot(int saveGeneration)
+    {
+        if (_snapshotGeneration != saveGeneration)
+        {
+            _savedMax = Max;
+            _savedMin = Min;
+            _savedProgress = _progress;
+            _snapshotGeneration = saveGeneration;
+        }
+    }
+
+    private bool HasSignificantChange() =>
+        Math.Abs(Max - _savedMax) >= DirtyEpsilon
+        || Math.Abs(Min - _savedMin) >= DirtyEpsilon
+        || Math.Abs(_progress - _savedProgress) >= DirtyEpsilon;
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Data saturated window: {Name}.")]
     private static partial void LogWindowSaturated(ILogger logger, string name);

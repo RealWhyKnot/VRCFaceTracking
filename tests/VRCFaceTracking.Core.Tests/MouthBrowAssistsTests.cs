@@ -117,9 +117,9 @@ public sealed class MouthBrowAssistsTests
         int filter = Array.IndexOf(names, "Data Filter");
 
         Assert.True(correctors >= 0 && eyeAssists >= 0 && mouthBrow >= 0 && filter >= 0);
-        Assert.True(correctors < eyeAssists);
         Assert.True(eyeAssists < mouthBrow);
-        Assert.True(mouthBrow < filter);
+        Assert.True(mouthBrow < correctors);
+        Assert.True(correctors < filter);
     }
 
     [Fact]

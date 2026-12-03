@@ -747,6 +747,18 @@
   <data name="Tracking_Calibration_ContinuousCalibration_Tip" xml:space="preserve">
     <value>Keeps adjusting while you play, not only at the start.</value>
   </data>
+  <data name="Tracking_Calibration_CalibrateEyes" xml:space="preserve">
+    <value>Balance eye openness</value>
+  </data>
+  <data name="Tracking_Calibration_CalibrateEyes_Tip" xml:space="preserve">
+    <value>Learns how far each eye opens on its own, so one droopy lid doesn't pull both eyes down.</value>
+  </data>
+  <data name="Tracking_Calibration_SubtractRestingFloor" xml:space="preserve">
+    <value>Trim resting baseline</value>
+  </data>
+  <data name="Tracking_Calibration_SubtractRestingFloor_Tip" xml:space="preserve">
+    <value>Removes the small value a shape holds while your face is relaxed, so resting noise isn't scaled up.</value>
+  </data>
   <data name="Tracking_Calibration_ClearData" xml:space="preserve">
     <value>Learned range</value>
   </data>
@@ -914,6 +926,30 @@
   </data>
   <data name="AvatarGap_MissingFilled_Many" xml:space="preserve">
     <value>{0} tracked shapes missing on avatar ({1} filled)</value>
+  </data>
+  <data name="CalibrationHealth_Learning" xml:space="preserve">
+    <value>Learned {0} of {1} shapes</value>
+  </data>
+  <data name="CalibrationHealth_Ready" xml:space="preserve">
+    <value>{0} shapes learned, {1} fitted to your face</value>
+  </data>
+  <data name="CalibrationHealth_Ready_One" xml:space="preserve">
+    <value>1 shape learned, {0} fitted to your face</value>
+  </data>
+  <data name="CalibrationHealth_Eyes" xml:space="preserve">
+    <value>Eyes open {0}% left, {1}% right</value>
+  </data>
+  <data name="CalibrationHealth_EyeLeft" xml:space="preserve">
+    <value>Left eye opens {0}%</value>
+  </data>
+  <data name="CalibrationHealth_EyeRight" xml:space="preserve">
+    <value>Right eye opens {0}%</value>
+  </data>
+  <data name="CalibrationHealth_Pinned" xml:space="preserve">
+    <value>Most ranges are still near full. Keep playing, or start over.</value>
+  </data>
+  <data name="CalibrationHealth_Join" xml:space="preserve">
+    <value>{0} · {1}</value>
   </data>
   <data name="Tracking_TrackingGlitchFixes_QuietMouth" xml:space="preserve">
     <value>Quiet mouth while silent</value>

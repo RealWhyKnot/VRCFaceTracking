@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Params;
@@ -53,20 +54,69 @@ public sealed class MutatorPipelineOrderTests
         public void Dispose() => _arrived.Dispose();
     }
 
+    private sealed class DeferredDispatcher : IDispatcherService
+    {
+        private readonly Queue<Action> _queue = new();
+
+        public int PendingCount => _queue.Count;
+
+        public void Run(Action action) => _queue.Enqueue(action);
+
+        public void Drain()
+        {
+            while (_queue.Count > 0)
+            {
+                _queue.Dequeue()();
+            }
+        }
+    }
+
     private static int IndexOf<T>(TrackingMutation[] mutations) => Array.FindIndex(mutations, mutation => mutation is T);
 
     [Fact]
-    public void DiscoveredOrderRunsGlitchFixesThenFillInThenSmoothing()
+    public void DiscoveredOrderRunsGlitchFixesThenFillInThenAssistsThenCorrectorsThenSmoothing()
     {
         TrackingMutation[] mutations = TrackingMutation.GetImplementingMutations(ordered: true);
 
+        int calibration = IndexOf<Calibration>(mutations);
         int glitch = IndexOf<TrackingGlitchFixes>(mutations);
         int fill = IndexOf<SignalFillIn>(mutations);
+        int eyeAssists = IndexOf<EyeAssists>(mutations);
+        int mouthAssists = IndexOf<MouthBrowAssists>(mutations);
+        int correctors = IndexOf<Correctors>(mutations);
         int filter = IndexOf<Filter>(mutations);
 
-        Assert.True(glitch >= 0 && fill >= 0 && filter >= 0);
+        Assert.True(calibration >= 0 && glitch >= 0 && fill >= 0 && eyeAssists >= 0 && mouthAssists >= 0 && correctors >= 0 && filter >= 0);
+        Assert.True(calibration < eyeAssists);
         Assert.True(glitch < fill);
-        Assert.True(fill < filter);
+        Assert.True(fill < eyeAssists);
+        Assert.True(eyeAssists < mouthAssists);
+        Assert.True(mouthAssists < correctors);
+        Assert.True(correctors < filter);
+    }
+
+    [Fact]
+    public async Task LoadAsyncInitializesAllDiscoveredMutationsEvenWithDeferredDispatcher()
+    {
+        var logger = new RecordingLogger<UnifiedTrackingMutator>();
+        var dispatcher = new DeferredDispatcher();
+        var mutator = new UnifiedTrackingMutator(logger, new NullSettings(), dispatcher);
+        int expectedCount = TrackingMutation.GetImplementingMutations(ordered: true).Length;
+
+        await mutator.LoadAsync(CancellationToken.None);
+
+        Assert.True(dispatcher.PendingCount > 0);
+        Assert.Empty(mutator.Mutations);
+        int initLogs = logger.Entries.Count(entry =>
+            entry.Level == LogLevel.Information
+            && entry.Message.StartsWith("Initializing ", StringComparison.Ordinal));
+        Assert.Equal(expectedCount, initLogs);
+
+        dispatcher.Drain();
+
+        Assert.Equal(expectedCount, mutator.Mutations.Count);
+        Calibration calibration = Assert.Single(mutator.Mutations.OfType<Calibration>());
+        Assert.NotNull(calibration.CalData);
     }
 
     [Fact]

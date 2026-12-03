@@ -133,21 +133,60 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
         {
             LogSavingData(_logger, mutation.Name);
             await _localSettingsService.SaveSettingAsync(mutation.Name, mutation, forceLocal: true, cancellationToken).ConfigureAwait(false);
+            if (mutation is Calibration calibration)
+            {
+                calibration.MarkClean();
+            }
         }
 
         LogMutationDataSaved(_logger);
     }
 
-    public void Initialize()
+    public async Task<int> SaveDirtyMutationsAsync(CancellationToken cancellationToken)
     {
-        LogInitializingMutations(_logger);
+        List<TrackingMutation> mutationsToCheck;
         lock (_mutationsLock)
         {
-            foreach (TrackingMutation mutation in Mutations)
+            mutationsToCheck = [.. Mutations];
+        }
+
+        int saved = 0;
+        foreach (TrackingMutation mutation in mutationsToCheck)
+        {
+            if (mutation is Calibration calibration && calibration.ConsumeDirty())
             {
-                LogInitializing(_logger, mutation.Name);
-                mutation.Initialize(UnifiedTracking.Data);
+                try
+                {
+                    LogSavingData(_logger, calibration.Name);
+                    await _localSettingsService.SaveSettingAsync(calibration.Name, calibration, forceLocal: true, cancellationToken).ConfigureAwait(false);
+                    saved++;
+                }
+                catch
+                {
+                    calibration.MarkDirty();
+                    throw;
+                }
             }
+        }
+
+        return saved;
+    }
+
+    public void Initialize()
+    {
+        lock (_mutationsLock)
+        {
+            InitializeMutations(Mutations);
+        }
+    }
+
+    private void InitializeMutations(IReadOnlyList<TrackingMutation> mutations)
+    {
+        LogInitializingMutations(_logger);
+        foreach (TrackingMutation mutation in mutations)
+        {
+            LogInitializing(_logger, mutation.Name);
+            mutation.Initialize(UnifiedTracking.Data);
         }
 
         LogMutationsInitializedSuccessfully(_logger);
@@ -164,7 +203,7 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
         return saved;
     }
 
-    private async Task CreateMutationAsync(TrackingMutation mutation, CancellationToken cancellationToken)
+    private async Task<TrackingMutation> LoadMutationAsync(TrackingMutation mutation, CancellationToken cancellationToken)
     {
         try
         {
@@ -197,19 +236,19 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
                 await adjustment.MigrateHeadRangesAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            if (mutation is Filter filter)
+            {
+                await filter.MigrateTimingDefaultsAsync(cancellationToken).ConfigureAwait(false);
+            }
+
             mutation.CreateProperties();
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 string settings = mutation.DescribeSettings();
                 LogSettings(_logger, mutation.Name, settings);
             }
-            _dispatcherService.Run(() =>
-            {
-                lock (_mutationsLock)
-                {
-                    Mutations.Add(mutation);
-                }
-            });
+
+            return mutation;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -217,41 +256,42 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
             mutation.Logger = _logger;
             mutation.LocalSettingsService = _localSettingsService;
             mutation.CreateProperties();
-            _dispatcherService.Run(() =>
-            {
-                lock (_mutationsLock)
-                {
-                    Mutations.Add(mutation);
-                }
-            });
+            return mutation;
         }
     }
 
     public async Task LoadAsync(CancellationToken cancellationToken)
     {
         LogLoadingMutationData(_logger);
-        _dispatcherService.Run(() =>
-        {
-            lock (_mutationsLock)
-            {
-                Mutations.Clear();
-            }
-        });
         TrackingMutation[] mutations = TrackingMutation.GetImplementingMutations(ordered: true);
 
         if (mutations.Length == 0)
         {
             LogNoMutationsWereDiscoveredCalibration(_logger);
         }
+
         await _localSettingsService.LoadAsync(this, cancellationToken).ConfigureAwait(false);
 
+        var loaded = new List<TrackingMutation>(mutations.Length);
         foreach (TrackingMutation mutation in mutations)
         {
-            await CreateMutationAsync(mutation, cancellationToken).ConfigureAwait(false);
+            loaded.Add(await LoadMutationAsync(mutation, cancellationToken).ConfigureAwait(false));
         }
 
         LogMutationDataLoaded(_logger);
-        Initialize();
+        InitializeMutations(loaded);
+
+        _dispatcherService.Run(() =>
+        {
+            lock (_mutationsLock)
+            {
+                Mutations.Clear();
+                foreach (TrackingMutation mutation in loaded)
+                {
+                    Mutations.Add(mutation);
+                }
+            }
+        });
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Saving mutation configuration...")]
