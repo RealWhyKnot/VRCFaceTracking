@@ -196,12 +196,24 @@ public sealed class EyeAssistsTests
         Assert.Equal(0.2f, data.Shapes[(int)UnifiedExpressions.EyeWideRight].Weight, 4);
     }
 
+    private static readonly float[] ConvergenceSweepGazes = [-0.8f, -0.4f, -0.2f, -0.06f, 0f, 0.06f, 0.2f, 0.4f, 0.8f];
+    private static readonly float[] ConvergenceSweepStrengths = [-0.5f, 0f, 0.25f, 0.5f, 0.75f, 1f, 1.5f];
+
     [Theory]
+    [InlineData(1f, 0.2f, -0.2f, 0f, 0f)]
+    [InlineData(0.5f, 0.2f, -0.2f, 0.1f, -0.1f)]
+    [InlineData(0f, 0.2f, -0.2f, 0.2f, -0.2f)]
+    [InlineData(1f, 0.06f, 0f, 0.03f, 0.03f)]
+    [InlineData(1f, 0.4f, 0.34f, 0.37f, 0.37f)]
     [InlineData(1f, -0.2f, 0.2f, 0f, 0f)]
     [InlineData(0.5f, -0.2f, 0.2f, -0.1f, 0.1f)]
     [InlineData(1f, 0.1f, 0.5f, 0.3f, 0.3f)]
-    [InlineData(1f, 0.2f, -0.2f, 0.2f, -0.2f)]
-    public void ConvergenceClampsDivergenceOnly(float strength, float leftX, float rightX, float expectedLeft, float expectedRight)
+    [InlineData(-0.5f, 0.2f, -0.2f, 0.2f, -0.2f)]
+    [InlineData(1.5f, 0.2f, -0.2f, 0f, 0f)]
+    [InlineData(-0.5f, -0.2f, 0.2f, -0.2f, 0.2f)]
+    [InlineData(1.5f, -0.2f, 0.2f, 0f, 0f)]
+    [InlineData(1f, 0.25f, 0.25f, 0.25f, 0.25f)]
+    public void ConvergenceAttenuatesBothCrossedAndDivergedGaze(float strength, float leftX, float rightX, float expectedLeft, float expectedRight)
     {
         (EyeAssists? mutator, FakeClock _) = Create();
         mutator.ConvergenceFix = true;
@@ -214,6 +226,68 @@ public sealed class EyeAssistsTests
 
         Assert.Equal(expectedLeft, data.Eye.Left.Gaze.x, 4);
         Assert.Equal(expectedRight, data.Eye.Right.Gaze.x, 4);
+    }
+
+    private static byte[] WriteNativeBlob(float leftX, float rightX, float? convergenceStrength = null)
+    {
+        UnifiedTrackingData data = Gaze(leftX, 0f, rightX, 0f);
+        if (convergenceStrength is { } strength)
+        {
+            (EyeAssists? mutator, FakeClock _) = Create();
+            mutator.ConvergenceFix = true;
+            mutator.ConvergenceStrength = strength;
+            mutator.MutateData(ref data);
+        }
+
+        byte[] bytes = new byte[NativeFaceBlob.Length];
+        NativeFaceBlob.Write(data, bytes);
+        return bytes;
+    }
+
+    [Theory]
+    [InlineData(0.2f, -0.2f)]
+    [InlineData(0.06f, -0.06f)]
+    public void ConvergenceFixClearsAndReducesInwardNativeFaceBlobBytes(float leftX, float rightX)
+    {
+        byte[] raw = WriteNativeBlob(leftX, rightX);
+        byte[] full = WriteNativeBlob(leftX, rightX, 1f);
+        byte[] half = WriteNativeBlob(leftX, rightX, 0.5f);
+
+        Assert.True(raw[5] > 0);
+        Assert.True(raw[1] > 0);
+        Assert.Equal((byte)0, full[5]);
+        Assert.Equal((byte)0, full[1]);
+        Assert.Equal((byte)0, full[4]);
+        Assert.Equal((byte)0, full[0]);
+        Assert.InRange(half[5], (byte)1, (byte)(raw[5] - 1));
+        Assert.InRange(half[1], (byte)1, (byte)(raw[1] - 1));
+        Assert.Equal((byte)0, half[4]);
+        Assert.Equal((byte)0, half[0]);
+    }
+
+    [Fact]
+    public void ConvergencePreservesMeanAndScalesVergenceAcrossGrid()
+    {
+        (EyeAssists? mutator, FakeClock _) = Create();
+        mutator.ConvergenceFix = true;
+
+        foreach (float strength in ConvergenceSweepStrengths)
+        {
+            mutator.ConvergenceStrength = strength;
+            float scale = 1f - Math.Clamp(strength, 0f, 1f);
+
+            foreach (float leftX in ConvergenceSweepGazes)
+            {
+                foreach (float rightX in ConvergenceSweepGazes)
+                {
+                    UnifiedTrackingData data = Gaze(leftX, 0f, rightX, 0f);
+                    mutator.MutateData(ref data);
+
+                    Assert.Equal((leftX + rightX) / 2f, (data.Eye.Left.Gaze.x + data.Eye.Right.Gaze.x) / 2f, 5);
+                    Assert.Equal(scale * (leftX - rightX), data.Eye.Left.Gaze.x - data.Eye.Right.Gaze.x, 5);
+                }
+            }
+        }
     }
 
     [Fact]
@@ -426,13 +500,15 @@ public sealed class EyeAssistsTests
         Assert.Equal(-0.240079f, data.Eye.Right.Gaze.y, 5);
     }
 
-    [Fact]
-    public void RangeLimitAppliesToConvergedGaze()
+    [Theory]
+    [InlineData(0.2f, 0.6f)]
+    [InlineData(0.6f, 0.2f)]
+    public void RangeLimitAppliesToConvergedGaze(float leftX, float rightX)
     {
         EyeAssists mutator = Limited(0.5f, 1f);
         mutator.ConvergenceFix = true;
         mutator.ConvergenceStrength = 1f;
-        UnifiedTrackingData data = Gaze(0.2f, 0f, 0.6f, 0f);
+        UnifiedTrackingData data = Gaze(leftX, 0f, rightX, 0f);
 
         mutator.MutateData(ref data);
 
