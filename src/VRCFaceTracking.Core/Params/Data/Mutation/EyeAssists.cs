@@ -158,10 +158,7 @@ public sealed partial class EyeAssists : TrackingMutation
     {
         float mean = (data.Eye.Left.Gaze.x + data.Eye.Right.Gaze.x) / 2f;
         float vergence = (data.Eye.Left.Gaze.x - data.Eye.Right.Gaze.x) / 2f;
-        if (vergence < 0f)
-        {
-            vergence *= 1f - Math.Clamp(ConvergenceStrength, 0f, 1f);
-        }
+        vergence *= 1f - Math.Clamp(ConvergenceStrength, 0f, 1f);
         data.Eye.Left.Gaze.x = mean + vergence;
         data.Eye.Right.Gaze.x = mean - vergence;
     }
