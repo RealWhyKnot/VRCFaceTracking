@@ -2,7 +2,7 @@
 
 My fork of [benaclejames/VRCFaceTracking](https://github.com/benaclejames/VRCFaceTracking). For avatar setup, parameters, and modules, see [docs.vrcft.io](https://docs.vrcft.io).
 
-Runs on Windows and Linux, with experimental macOS builds included in releases (CI builds and tests Windows and Linux). You can run multiple tracking modules at once, limit each module to specific outputs (eyes, brows, mouth, tongue, or head), and view live module camera feeds under the developer section in Settings.
+Prebuilt releases are available for Windows and Linux. macOS is experimental and has to be built from source. You can run multiple tracking modules at once, limit each module to specific outputs (eyes, brows, mouth, tongue, or head), and view live module camera feeds under the developer section in Settings.
 
 ## Install
 
@@ -20,17 +20,29 @@ Unzip the archive and run `./VRCFaceTracking`. Minimal distros also need `libice
 
 ### macOS
 
-Unzip the archive and run `./VRCFaceTracking`. If Gatekeeper blocks it, run `xattr -dr com.apple.quarantine <extracted folder>`. SteamVR features aren't supported on macOS.
+Prebuilt macOS releases aren't published because GitHub's hosted macOS runners don't have enough capacity. Build from source with the .NET 10 SDK (use `osx-x64` on Intel Macs):
+
+```bash
+dotnet publish src/VRCFaceTracking/VRCFaceTracking.csproj -c Release -r osx-arm64 --self-contained true -o build/macos
+dotnet publish src/VRCFaceTracking.ModuleProcess/VRCFaceTracking.ModuleProcess.csproj -c Release -r osx-arm64 --self-contained true -o build/macos
+./build/macos/VRCFaceTracking
+```
+
+SteamVR features aren't supported on macOS.
 
 ## Building
 
 Requires the .NET 10 SDK (10.0.203+, pinned in `global.json`). Release downloads bundle the runtime.
+
+On Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 Pass `-Installer` to publish `win-x64` and build the NSIS 3 installer in `build\installer`.
+
+On Linux or macOS, run `dotnet build VRCFaceTracking.slnx -c Release`, or publish a standalone folder with `dotnet publish` as shown under [macOS](#macos) (swap `osx-arm64` for `linux-x64` or `linux-arm64` on Linux).
 
 ## License
 

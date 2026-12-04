@@ -138,10 +138,6 @@ jobs:
             image: ubuntu-latest
             rids: 'linux-x64 linux-arm64'
             ext: tar.gz
-          - os: macos
-            image: macos-latest
-            rids: 'osx-arm64 osx-x64'
-            ext: tar.gz
     env:
       GH_TOKEN: ${{ github.token }}
       RELEASE_TAG: ${{ needs.validate.outputs.tag }}
@@ -189,12 +185,6 @@ jobs:
             $name = "VRCFaceTracking-$version-$rid"
             $dir = "build/$name"
             ./.github/scripts/Publish-App.ps1 -Channel $env:RELEASE_CHANNEL -Version $version -Rid $rid -OutDir $dir
-            if ('${{ matrix.os }}' -eq 'macos') {
-              foreach ($bin in @('VRCFaceTracking', 'VRCFaceTracking.ModuleProcess')) {
-                codesign --force --sign - (Join-Path $dir $bin)
-                if ($LASTEXITCODE -ne 0) { throw "codesign $bin failed ($LASTEXITCODE)" }
-              }
-            }
             if ('${{ matrix.ext }}' -eq 'zip') {
               Compress-Archive -Path "$dir/*" -DestinationPath "build/$name.zip" -Force
             } else {
@@ -260,6 +250,8 @@ jobs:
     runs-on: ${{ matrix.image }}
     timeout-minutes: 15
     needs: [validate, build]
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
