@@ -1,59 +1,71 @@
 #!/usr/bin/env bash
 set -euo pipefail
 shopt -s inherit_errexit
-
 root=$(git rev-parse --show-toplevel)
 cd "${root}"
 lint=.github/lint
-
 die() {
   printf '%s\n' "$1" >&2
   exit "${2:-1}"
 }
-
 resolve() {
-  local name=$1
-  if [[ -f uv.lock && ${name} =~ ^(python|ruff|pyright)$ ]] && command -v uv >/dev/null; then
-    runner=(uv run --frozen "${name}")
-  elif [[ -x node_modules/.bin/${name} ]]; then
-    runner=("node_modules/.bin/${name}")
-  elif command -v "${name}" >/dev/null; then
-    runner=("${name}")
-  elif [[ ${name} == python ]] && command -v python3 >/dev/null; then
-    runner=(python3)
-  else
-    die "${name} is missing. Install it and add it to PATH."
-  fi
+  runner=()
+  [[ ! -f uv.lock || ! $1 =~ ^(python|ruff|pyright)$ ]] || ! command -v uv >/dev/null || runner=(uv run --frozen "$1")
+  ((${#runner[@]})) || [[ ! -x node_modules/.bin/$1 ]] || runner=("node_modules/.bin/$1")
+  ((${#runner[@]})) || ! command -v "$1" >/dev/null || runner=("$1")
+  ((${#runner[@]})) || [[ $1 != python ]] || ! command -v python3 >/dev/null || runner=(python3)
+  ((${#runner[@]})) || [[ $1 != pyright ]] || ! command -v uvx >/dev/null || runner=(uvx --from pyright pyright)
+  ((${#runner[@]})) || die "$1 is missing. Install it and add it to PATH."
 }
-
 tool() {
   resolve "$1"
   shift
   "${runner[@]}" "$@"
 }
-
-detect() {
-  [[ ! -f ${lint}/style_check.py ]] || printf 'style\n'
-  [[ ! -f ${lint}/repo_checks.sh ]] || printf 'repo\n'
-  [[ ! -f ${lint}/check-shell ]] || printf 'shell\n'
-  [[ ! -f ${lint}/Invoke-PSLint.ps1 ]] || printf 'powershell\n'
-  [[ ! -f ${lint}/pystyle.py ]] || printf 'python\n'
-  [[ ! -f ${lint}/rust-style.awk || ! -f Cargo.toml ]] || printf 'rust\n'
-  [[ ! -f ${lint}/CSharpStyle.cs ]] || printf 'csharp\n'
-  [[ ! -f ${lint}/tsconfig.base.json || ! -f package.json ]] || printf 'typescript\n'
-  [[ ! -f stylelint.config.mjs || ! -f package.json ]] || printf 'css\n'
-  [[ ! -f prettier.config.mjs || ! -f package.json ]] || printf 'prettier\n'
+find_dirs() {
+  local d e f v=()
+  for f in "${lint}/vendored-paths.txt" "${lint}/vendored-paths.local.txt"; do
+    [[ ! -f ${f} ]] || while IFS= read -r e || [[ -n ${e} ]]; do v+=("${e%$'\r'}"); done <"${f}"
+  done
+  for d in */; do
+    d=${d%/}
+    [[ -d ${d} && ! ${d} =~ ^(\.git|target|node_modules|vendor|third_party)$ ]] || continue
+    for e in "${v[@]}"; do [[ ${e} != "${d}/" && ${e} != "/${d}/" ]] || continue 2; done
+    [[ $1 != rust || ! -f ${d}/Cargo.toml ]] || printf '%s\n' "${d}"
+    [[ $1 != ts || ! -f ${d}/package.json || ! -f ${d}/tsconfig.json || ! -d ${d}/node_modules ]] \
+      || printf '%s\n' "${d}"
+  done
 }
-
-tracked() {
-  local found
-  found=$(git -c core.quotepath=off ls-files -- "$@")
-  mapfile -t files <<<"${found}"
-  [[ -n ${files[0]} ]] || files=()
+run_in() {
+  local d found=. dirs=() lock=()
+  [[ $1 == rust && -f Cargo.toml || $1 == ts && -f package.json ]] || found=$(find_dirs "$1")
+  [[ -z ${found} ]] || mapfile -t dirs <<<"${found}"
+  for d in "${dirs[@]}"; do
+    if [[ $1 == ts ]]; then
+      cd "${root}/${d}"
+      tool tsc --noEmit
+      tool eslint . --max-warnings 0
+    else
+      lock=()
+      [[ ! -f ${d}/Cargo.lock ]] || lock=(--locked)
+      (cd "${d}" && cargo fmt --all --check && cargo clippy --workspace --all-targets "${lock[@]}" -- -D warnings)
+    fi
+  done
 }
-
 case ${1:-} in
-  '') detect ;;
+  '')
+    for p in style_check.py:style repo_checks.sh:repo check-shell:shell Invoke-PSLint.ps1:powershell; do
+      [[ ! -f ${lint}/${p%%:*} ]] || printf '%s\n' "${p#*:}"
+    done
+    [[ ! -f ${lint}/pystyle.py ]] || printf 'python\n'
+    rust_dirs=$(find_dirs rust)
+    [[ ! -f ${lint}/rust-style.awk || (! -f Cargo.toml && -z ${rust_dirs}) ]] || printf 'rust\n'
+    [[ ! -f ${lint}/CSharpStyle.cs ]] || printf 'csharp\n'
+    ts_dirs=$(find_dirs ts)
+    [[ ! -f ${lint}/tsconfig.base.json || (! -f package.json && -z ${ts_dirs}) ]] || printf 'typescript\n'
+    [[ ! -f stylelint.config.mjs || ! -f package.json ]] || printf 'css\n'
+    [[ ! -f prettier.config.mjs || ! -f package.json ]] || printf 'prettier\n'
+    ;;
   style) tool python -B "${lint}/style_check.py" ;;
   repo) bash "${lint}/repo_checks.sh" ;;
   shell) bash "${lint}/check-shell" ;;
@@ -65,24 +77,18 @@ case ${1:-} in
     tool python -I "${lint}/pystyle.py"
     ;;
   rust)
-    cargo fmt --all --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    tracked '*.rs'
-    ((${#files[@]} == 0)) || awk -f "${lint}/rust-style.awk" "${files[@]}"
+    run_in rust
+    git -c core.quotepath=off ls-files -z -- '*.rs' | xargs -0 -r awk -f "${lint}/rust-style.awk"
     ;;
   csharp)
     shopt -s nullglob
-    solutions=(*.sln *.slnx)
-    ((${#solutions[@]} != 1)) || dotnet format "${solutions[0]}" --verify-no-changes
+    for sln in *.sln *.slnx; do dotnet format "${sln}" --verify-no-changes; done
     dotnet run "${lint}/CSharpStyle.cs" -- .
     ;;
-  typescript)
-    tool tsc --noEmit
-    tool eslint . --max-warnings 0
-    ;;
+  typescript) run_in ts ;;
   css)
-    tracked '*.css' '*.html' '*.svelte' '*.vue' '*.astro'
-    ((${#files[@]} == 0)) || tool stylelint --allow-empty-input "${files[@]}"
+    resolve stylelint
+    git ls-files -z -- '*.css' '*.html' '*.svelte' '*.vue' '*.astro' | xargs -0 -r "${runner[@]}" --allow-empty-input
     ;;
   prettier)
     resolve prettier

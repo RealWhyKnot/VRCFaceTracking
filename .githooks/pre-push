@@ -50,6 +50,9 @@ dotnet run .github/lint/CSharpStyle.cs -- . || die "C# style rules failed."
 echo "pre-push: style_check.py..." >&2
 "${python_bin}" -B .github/lint/style_check.py || die "style_check.py failed."
 
+echo "pre-push: repo checks..." >&2
+bash .github/lint/repo_checks.sh || die "repo checks failed."
+
 echo "pre-push: shell checks..." >&2
 bash .githooks/check-shell || die "shell checks failed."
 
