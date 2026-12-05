@@ -11,6 +11,7 @@ using VRCFaceTracking.Core.Types;
 
 namespace VRCFaceTracking.Core.Tests;
 
+[Collection("UnifiedTrackingState")]
 public sealed class CalibrationOverhaulTests
 {
     private static void SetShape(UnifiedTrackingData data, UnifiedExpressions shape, float weight) =>

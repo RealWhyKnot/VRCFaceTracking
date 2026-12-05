@@ -8,6 +8,7 @@ using VRCFaceTracking.Core.Params.Expressions;
 
 namespace VRCFaceTracking.Core.Tests;
 
+[Collection("UnifiedTrackingState")]
 public sealed class LiveStatusTests
 {
     private static readonly string[] DrivenParameters = ["v2/CheekSquint", "v2/MouthDimple"];
