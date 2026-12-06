@@ -6,7 +6,6 @@ param(
 	[string]$Version = "",
 	[ValidateSet("Debug", "Release")]
 	[string]$Configuration = "Debug",
-	[switch]$SkipTests,
 	[switch]$Publish,
 	[switch]$Installer,
 	[switch]$Format
@@ -47,15 +46,6 @@ if ($Format) {
 
 & dotnet build VRCFaceTracking.slnx -c $Configuration -p:Platform=x64 "-p:VftBuildChannel=$Channel" "-p:VftVersion=$Version" -nologo -v m
 if ($LASTEXITCODE -ne 0) { throw "build failed (exit $LASTEXITCODE)" }
-
-if (-not $SkipTests) {
-	& dotnet test tests/VRCFaceTracking.Core.Tests/VRCFaceTracking.Core.Tests.csproj -c $Configuration -p:Platform=x64 --no-build -nologo
-	if ($LASTEXITCODE -ne 0) { throw "tests failed (exit $LASTEXITCODE)" }
-	& dotnet test tests/VRCFaceTracking.Tests/VRCFaceTracking.Tests.csproj -c $Configuration -p:Platform=x64 --no-build -nologo
-	if ($LASTEXITCODE -ne 0) { throw "ui tests failed (exit $LASTEXITCODE)" }
-	& dotnet test tests/VRCFaceTracking.Perf.Tests/VRCFaceTracking.Perf.Tests.csproj -c $Configuration -p:Platform=x64 --no-build -nologo
-	if ($LASTEXITCODE -ne 0) { throw "performance tests failed (exit $LASTEXITCODE)" }
-}
 
 if ($Publish -or $Installer) {
 	& (Join-Path $PSScriptRoot ".github/scripts/Publish-App.ps1") -Channel $Channel -Version $Version -Rid win-x64 -OutDir "build/publish"

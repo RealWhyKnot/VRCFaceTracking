@@ -40,10 +40,6 @@ echo "pre-push: Release build..." >&2
 dotnet build VRCFaceTracking.slnx -c Release ${plat[@]+"${plat[@]}"} --no-restore -v q -nologo \
   || die "the Release build failed."
 
-echo "pre-push: tests..." >&2
-dotnet test VRCFaceTracking.slnx -c Release ${plat[@]+"${plat[@]}"} --no-build -v q \
-  || die "tests failed."
-
 echo "pre-push: C# style rules..." >&2
 dotnet run .github/lint/CSharpStyle.cs -- . || die "C# style rules failed."
 

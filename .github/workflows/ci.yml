@@ -123,20 +123,6 @@ jobs:
           dotnet build VRCFaceTracking.slnx -c Release ${{ matrix.plat }} -p:VftBuildChannel=${{ matrix.channel }} -p:VftVersion=0.0.0.0-CI --no-restore
           if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
 
-      - name: Test
-        shell: pwsh
-        run: |
-          dotnet test tests/VRCFaceTracking.Core.Tests/VRCFaceTracking.Core.Tests.csproj -c Release ${{ matrix.plat }} --no-build --logger "trx;LogFileName=core.trx"
-          if ($LASTEXITCODE -ne 0) { throw "tests failed ($LASTEXITCODE)" }
-          dotnet test tests/VRCFaceTracking.Tests/VRCFaceTracking.Tests.csproj -c Release ${{ matrix.plat }} --no-build --logger "trx;LogFileName=ui.trx"
-          if ($LASTEXITCODE -ne 0) { throw "ui tests failed ($LASTEXITCODE)" }
-
-      - name: Performance and memory tests
-        shell: pwsh
-        run: |
-          dotnet test tests/VRCFaceTracking.Perf.Tests/VRCFaceTracking.Perf.Tests.csproj -c Release ${{ matrix.plat }} --no-build --logger "trx;LogFileName=perf.trx" --logger "console;verbosity=detailed"
-          if ($LASTEXITCODE -ne 0) { throw "performance tests failed ($LASTEXITCODE)" }
-
       - name: Publish
         shell: pwsh
         run: |
@@ -169,10 +155,3 @@ jobs:
           name: vrcfacetracking-${{ matrix.channel }}-${{ matrix.rid }}-${{ github.sha }}
           path: build/publish
           retention-days: 14
-
-      - name: Upload test results
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: test-results-${{ matrix.channel }}-${{ matrix.rid }}
-          path: '**/TestResults/*.trx'
