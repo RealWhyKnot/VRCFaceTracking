@@ -17,7 +17,6 @@ jobs:
     with:
       ci-workflow: ci.yml
       ignore-paths: |
-        tests/VRCFaceTracking.Core.Tests/**
         .vsconfig
 
   release:
