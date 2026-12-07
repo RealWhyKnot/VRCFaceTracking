@@ -15,8 +15,8 @@ public sealed partial class CalibrationParameter
     private const float MinActiveSignal = 0.02f;
     private const float RestingSnapZero = 0.005f;
     private const float RestingCalmVelocityPerSecond = 0.5f;
-    private const float RestingDropTauSeconds = 0.5f;
-    private const float RestingRiseTauSeconds = 30f;
+    internal const float RestingDropTauSeconds = 0.5f;
+    internal const float RestingRiseTauSeconds = 30f;
     private const float DirtyEpsilon = 0.002f;
     private const int StackAllocLimit = 256;
 
@@ -91,8 +91,13 @@ public sealed partial class CalibrationParameter
         _progress = keptProgress / (float)windowSize;
     }
 
-    public void UpdateCalibration(float currentValue, bool continuous, ILogger logger, float deltaTime, float stepDelta, int windowSize) =>
-        UpdateCalibration(currentValue, continuous, logger, deltaTime, stepDelta, windowSize, trackRestingFloor: true, minAllowedMax: MinShapeMax);
+    public void UpdateCalibration(float currentValue, bool continuous, ILogger logger, float deltaTime, float stepDelta, int windowSize)
+    {
+        float dt = float.IsFinite(deltaTime) && deltaTime > 0f ? deltaTime : MutationFrameClock.NominalFrameSeconds;
+        float dropAlpha = 1f - MathF.Exp(-dt / RestingDropTauSeconds);
+        float riseAlpha = 1f - MathF.Exp(-dt / RestingRiseTauSeconds);
+        UpdateCalibration(currentValue, continuous, logger, dt, stepDelta, windowSize, trackRestingFloor: true, minAllowedMax: MinShapeMax, dropAlpha, riseAlpha);
+    }
 
     internal bool UpdateCalibration(
         float currentValue,
@@ -103,6 +108,8 @@ public sealed partial class CalibrationParameter
         int windowSize,
         bool trackRestingFloor,
         float minAllowedMax,
+        float dropAlpha,
+        float riseAlpha,
         int saveGeneration = 0)
     {
         Resize(windowSize);
@@ -111,7 +118,7 @@ public sealed partial class CalibrationParameter
         float dt = float.IsFinite(deltaTime) && deltaTime > 0f ? deltaTime : MutationFrameClock.NominalFrameSeconds;
         if (trackRestingFloor)
         {
-            UpdateRestingFloor(currentValue, dt);
+            UpdateRestingFloor(currentValue, dt, dropAlpha, riseAlpha);
         }
 
         if (float.IsFinite(_sinceLastSample))
@@ -224,9 +231,62 @@ public sealed partial class CalibrationParameter
             : GetSortBuffer(count);
 
         CopyValidSamples(scratch);
-        scratch.Sort();
         int index = (int)MathF.Floor(0.98f * (count - 1));
-        return scratch[index];
+        return SelectKth(scratch, index);
+    }
+
+    private static float SelectKth(Span<float> values, int k)
+    {
+        int left = 0;
+        int right = values.Length - 1;
+        while (left < right)
+        {
+            int mid = left + ((right - left) >> 1);
+            float a = values[left];
+            float b = values[mid];
+            float c = values[right];
+            float pivot = a < b
+                ? (b < c ? b : (a < c ? c : a))
+                : (a < c ? a : (b < c ? c : b));
+
+            int lt = left;
+            int i = left;
+            int gt = right;
+            while (i <= gt)
+            {
+                float v = values[i];
+                if (v < pivot)
+                {
+                    (values[lt], values[i]) = (values[i], values[lt]);
+                    lt++;
+                    i++;
+                }
+                else if (v > pivot)
+                {
+                    (values[i], values[gt]) = (values[gt], values[i]);
+                    gt--;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+
+            if (k < lt)
+            {
+                right = lt - 1;
+            }
+            else if (k > gt)
+            {
+                left = gt + 1;
+            }
+            else
+            {
+                return pivot;
+            }
+        }
+
+        return values[left];
     }
 
     private void CopyValidSamples(Span<float> destination)
@@ -261,7 +321,7 @@ public sealed partial class CalibrationParameter
         return _sortBuffer.AsSpan(0, count);
     }
 
-    private void UpdateRestingFloor(float currentValue, float deltaTime)
+    private void UpdateRestingFloor(float currentValue, float deltaTime, float dropAlpha, float riseAlpha)
     {
         if (!float.IsFinite(currentValue))
         {
@@ -280,7 +340,6 @@ public sealed partial class CalibrationParameter
         }
         else if (clamped < Min)
         {
-            float dropAlpha = 1f - MathF.Exp(-deltaTime / RestingDropTauSeconds);
             Min += dropAlpha * (clamped - Min);
             if (Min <= RestingSnapZero)
             {
@@ -295,7 +354,6 @@ public sealed partial class CalibrationParameter
             float target = Math.Min(clamped, ceiling);
             if (target > Min)
             {
-                float riseAlpha = 1f - MathF.Exp(-deltaTime / RestingRiseTauSeconds);
                 Min = Math.Min(Min + (riseAlpha * (target - Min)), ceiling);
             }
         }

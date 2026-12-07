@@ -4,41 +4,11 @@ using System.Text;
 
 namespace VRCFaceTracking.Core.Osc;
 
-public static class OscCodec
+public static partial class OscCodec
 {
     public const int BundleHeaderSize = 16;
 
     private const ulong ImmediateTimeTag = 1;
-
-    public static int EncodeMessage(byte[] buffer, OscMessage message) =>
-        TryEncodeMessage(buffer, message, out int written) ? written : -1;
-
-    public static int EncodeBundle(byte[] buffer, IReadOnlyList<OscMessage> messages, ref int index)
-    {
-        Span<byte> buf = buffer.AsSpan();
-        if (buf.Length < BundleHeaderSize)
-        {
-            return 0;
-        }
-
-        "#bundle\0"u8.CopyTo(buf);
-        BinaryPrimitives.WriteUInt64BigEndian(buf[8..], ImmediateTimeTag);
-
-        int pos = BundleHeaderSize;
-        while (index < messages.Count)
-        {
-            if (pos + 4 > buf.Length || !TryEncodeMessage(buf[(pos + 4)..], messages[index], out int written))
-            {
-                break;
-            }
-
-            BinaryPrimitives.WriteInt32BigEndian(buf[pos..], written);
-            pos += 4 + written;
-            index++;
-        }
-
-        return pos;
-    }
 
     public static bool AddressMatches(ReadOnlySpan<byte> datagram, ReadOnlySpan<byte> address) =>
         datagram.Length > address.Length
@@ -66,6 +36,202 @@ public static class OscCodec
         start = pos + 4;
         end = start + size;
         pos = end;
+        return true;
+    }
+
+    internal static bool TryReadFirstValue(ReadOnlySpan<byte> datagram, Span<char> addressBuffer, out int addressLength, out OscValue firstValue)
+    {
+        addressLength = 0;
+        firstValue = default;
+        int pos = 0;
+        if (!TryReadNullTerminatedSpan(datagram, ref pos, out ReadOnlySpan<byte> addressBytes)
+            || addressBytes.IsEmpty
+            || addressBytes[0] != (byte)'/'
+            || !TryReadNullTerminatedSpan(datagram, ref pos, out ReadOnlySpan<byte> tagBytes)
+            || tagBytes.IsEmpty
+            || tagBytes[0] != (byte)',')
+        {
+            return false;
+        }
+
+        if (tagBytes.Length == 2 && tagBytes[1] == (byte)'f')
+        {
+            if (pos + 4 > datagram.Length || !Encoding.UTF8.TryGetChars(addressBytes, addressBuffer, out addressLength))
+            {
+                return false;
+            }
+
+            firstValue = new OscValue
+            {
+                Type = OscValueType.Float,
+                FloatValue = BinaryPrimitives.ReadSingleBigEndian(datagram[pos..]),
+            };
+            return true;
+        }
+
+        if (tagBytes.Length > 1)
+        {
+            if (!TryReadSpanValue(datagram, ref pos, tagBytes[1], out firstValue))
+            {
+                return false;
+            }
+
+            for (int i = 2; i < tagBytes.Length; i++)
+            {
+                if (!TryReadSpanValue(datagram, ref pos, tagBytes[i], out _))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return Encoding.UTF8.TryGetChars(addressBytes, addressBuffer, out addressLength);
+    }
+
+    private static bool TryReadNullTerminatedSpan(ReadOnlySpan<byte> datagram, ref int pos, out ReadOnlySpan<byte> value)
+    {
+        value = default;
+        if (pos >= datagram.Length)
+        {
+            return false;
+        }
+
+        int relNul = datagram[pos..].IndexOf((byte)0);
+        if (relNul < 0)
+        {
+            return false;
+        }
+
+        int padded = Pad4(relNul);
+        if (pos + padded > datagram.Length)
+        {
+            return false;
+        }
+
+        value = datagram.Slice(pos, relNul);
+        pos += padded;
+        return true;
+    }
+
+    private static bool TryReadSpanValue(ReadOnlySpan<byte> datagram, ref int pos, byte tag, out OscValue value)
+    {
+        value = default;
+        switch (tag)
+        {
+            case (byte)'i':
+                if (pos + 4 > datagram.Length)
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Int;
+                value.IntValue = BinaryPrimitives.ReadInt32BigEndian(datagram[pos..]);
+                pos += 4;
+                return true;
+            case (byte)'f':
+                if (pos + 4 > datagram.Length)
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Float;
+                value.FloatValue = BinaryPrimitives.ReadSingleBigEndian(datagram[pos..]);
+                pos += 4;
+                return true;
+            case (byte)'T':
+            case (byte)'F':
+                value.Type = OscValueType.Bool;
+                value.BoolValue = tag == (byte)'T';
+                return true;
+            case (byte)'s':
+            case (byte)'S':
+                if (!TryReadNullTerminatedSpan(datagram, ref pos, out _))
+                {
+                    return false;
+                }
+                value.Type = OscValueType.String;
+                return true;
+            case (byte)'b':
+                if (!TrySkipBlob(datagram, ref pos))
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Blob;
+                return true;
+            case (byte)'[':
+                value.Type = OscValueType.ArrayBegin;
+                return true;
+            case (byte)']':
+                value.Type = OscValueType.ArrayEnd;
+                return true;
+            default:
+                return TryReadExtendedSpanValue(datagram, ref pos, tag, out value);
+        }
+    }
+
+    private static bool TryReadExtendedSpanValue(ReadOnlySpan<byte> datagram, ref int pos, byte tag, out OscValue value)
+    {
+        value = default;
+        switch (tag)
+        {
+            case (byte)'h':
+                if (pos + 8 > datagram.Length)
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Int;
+                value.IntValue = (int)Math.Clamp(BinaryPrimitives.ReadInt64BigEndian(datagram[pos..]), int.MinValue, int.MaxValue);
+                pos += 8;
+                return true;
+            case (byte)'d':
+                if (pos + 8 > datagram.Length)
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Float;
+                value.FloatValue = (float)BinaryPrimitives.ReadDoubleBigEndian(datagram[pos..]);
+                pos += 8;
+                return true;
+            case (byte)'c':
+            case (byte)'r':
+            case (byte)'m':
+                if (pos + 4 > datagram.Length)
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Int;
+                value.IntValue = BinaryPrimitives.ReadInt32BigEndian(datagram[pos..]);
+                pos += 4;
+                return true;
+            case (byte)'t':
+                if (pos + 8 > datagram.Length)
+                {
+                    return false;
+                }
+                value.Type = OscValueType.Null;
+                pos += 8;
+                return true;
+            case (byte)'N':
+            case (byte)'I':
+                value.Type = OscValueType.Null;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TrySkipBlob(ReadOnlySpan<byte> datagram, ref int pos)
+    {
+        if (pos + 4 > datagram.Length)
+        {
+            return false;
+        }
+
+        int size = BinaryPrimitives.ReadInt32BigEndian(datagram[pos..]);
+        if (size < 0 || size > datagram.Length - pos - 4 || pos + 4 + PadBlob(size) > datagram.Length)
+        {
+            return false;
+        }
+
+        pos += 4 + PadBlob(size);
         return true;
     }
 
@@ -205,104 +371,6 @@ public static class OscCodec
         }
     }
 
-    private static bool TryEncodeMessage(Span<byte> buffer, OscMessage message, out int written)
-    {
-        written = 0;
-        int pos = 0;
-        if (!TryWriteBytes(buffer, ref pos, message.AddressBytes))
-        {
-            return false;
-        }
-
-        OscValue[] values = message._values;
-        int tagsPadded = Pad4(1 + values.Length);
-        if (pos + tagsPadded > buffer.Length)
-        {
-            return false;
-        }
-
-        buffer[pos] = (byte)',';
-        for (int i = 0; i < values.Length; i++)
-        {
-            buffer[pos + 1 + i] = TypeTag(in values[i]);
-        }
-        buffer.Slice(pos + 1 + values.Length, tagsPadded - 1 - values.Length).Clear();
-        pos += tagsPadded;
-
-        for (int i = 0; i < values.Length; i++)
-        {
-            if (!TryWriteValue(buffer, ref pos, in values[i]))
-            {
-                return false;
-            }
-        }
-
-        written = pos;
-        return true;
-    }
-
-    private static byte TypeTag(in OscValue value) => value.Type switch
-    {
-        OscValueType.Int => (byte)'i',
-        OscValueType.Float => (byte)'f',
-        OscValueType.Bool => value.BoolValue ? (byte)'T' : (byte)'F',
-        OscValueType.String => (byte)'s',
-        OscValueType.Blob => (byte)'b',
-        OscValueType.ArrayBegin => (byte)'[',
-        OscValueType.ArrayEnd => (byte)']',
-        OscValueType.Null => (byte)'N',
-        _ => (byte)'N',
-    };
-
-    private static bool TryWriteValue(Span<byte> buffer, ref int pos, in OscValue value)
-    {
-        switch (value.Type)
-        {
-            case OscValueType.Int:
-                if (pos + 4 > buffer.Length)
-                {
-                    return false;
-                }
-                BinaryPrimitives.WriteInt32BigEndian(buffer[pos..], value.IntValue);
-                pos += 4;
-                return true;
-            case OscValueType.Float:
-                if (pos + 4 > buffer.Length)
-                {
-                    return false;
-                }
-                BinaryPrimitives.WriteSingleBigEndian(buffer[pos..], float.IsFinite(value.FloatValue) ? value.FloatValue : 0f);
-                pos += 4;
-                return true;
-            case OscValueType.String:
-                return TryWriteString(buffer, ref pos, value.StringValue ?? string.Empty);
-            case OscValueType.Blob:
-                return TryWriteBlob(buffer, ref pos, value.BlobValue);
-            case OscValueType.Null:
-            case OscValueType.Bool:
-            case OscValueType.ArrayBegin:
-            case OscValueType.ArrayEnd:
-            default:
-                return true;
-        }
-    }
-
-    private static bool TryWriteBlob(Span<byte> buffer, ref int pos, ReadOnlySpan<byte> value)
-    {
-        int padded = PadBlob(value.Length);
-        if (pos + 4 + padded > buffer.Length)
-        {
-            return false;
-        }
-
-        BinaryPrimitives.WriteInt32BigEndian(buffer[pos..], value.Length);
-        pos += 4;
-        value.CopyTo(buffer[pos..]);
-        buffer.Slice(pos + value.Length, padded - value.Length).Clear();
-        pos += padded;
-        return true;
-    }
-
     private static bool TryReadBlob(byte[] buffer, int length, ref int pos, [NotNullWhen(true)] out byte[]? value)
     {
         value = null;
@@ -319,35 +387,6 @@ public static class OscCodec
 
         value = buffer.AsSpan(pos + 4, size).ToArray();
         pos += 4 + PadBlob(size);
-        return true;
-    }
-
-    private static bool TryWriteBytes(Span<byte> buffer, ref int pos, ReadOnlySpan<byte> value)
-    {
-        int padded = Pad4(value.Length);
-        if (pos + padded > buffer.Length)
-        {
-            return false;
-        }
-
-        value.CopyTo(buffer[pos..]);
-        buffer.Slice(pos + value.Length, padded - value.Length).Clear();
-        pos += padded;
-        return true;
-    }
-
-    private static bool TryWriteString(Span<byte> buffer, ref int pos, string value)
-    {
-        int byteCount = Encoding.UTF8.GetByteCount(value);
-        int padded = Pad4(byteCount);
-        if (pos + padded > buffer.Length)
-        {
-            return false;
-        }
-
-        Encoding.UTF8.GetBytes(value, buffer[pos..]);
-        buffer.Slice(pos + byteCount, padded - byteCount).Clear();
-        pos += padded;
         return true;
     }
 

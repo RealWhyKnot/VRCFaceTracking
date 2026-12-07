@@ -3,6 +3,7 @@ namespace VRCFaceTracking.Core.Logging;
 public sealed class DiagStat
 {
     private readonly double[] _samples;
+    private double[] _scratch = [];
     private int _count;
     private int _next;
     private double _sum;
@@ -45,10 +46,14 @@ public sealed class DiagStat
             return (0, 0);
         }
 
-        double[] copy = new double[_count];
-        Array.Copy(_samples, copy, _count);
-        Array.Sort(copy);
-        return (copy[_count / 2], copy[Math.Min(_count - 1, (int)(_count * 0.99))]);
+        if (_scratch.Length < _count)
+        {
+            _scratch = new double[Math.Min(_samples.Length, Math.Max(_count, _scratch.Length * 2))];
+        }
+
+        Array.Copy(_samples, _scratch, _count);
+        Array.Sort(_scratch, 0, _count);
+        return (_scratch[_count / 2], _scratch[Math.Min(_count - 1, (int)(_count * 0.99))]);
     }
 
     public void Reset()

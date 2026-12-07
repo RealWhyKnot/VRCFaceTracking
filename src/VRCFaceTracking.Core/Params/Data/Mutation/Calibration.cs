@@ -147,7 +147,10 @@ public sealed partial class Calibration : TrackingMutation
 
     public override void MutateData(ref UnifiedTrackingData data)
     {
-        float dt = _clock.Measure(NowSeconds(), out _);
+        float rawDt = _clock.Measure(NowSeconds(), out _);
+        float dt = float.IsFinite(rawDt) && rawDt > 0f ? rawDt : MutationFrameClock.NominalFrameSeconds;
+        float dropAlpha = 1f - MathF.Exp(-dt / CalibrationParameter.RestingDropTauSeconds);
+        float riseAlpha = 1f - MathF.Exp(-dt / CalibrationParameter.RestingRiseTauSeconds);
         int saveGeneration = Volatile.Read(ref _saveGeneration);
         bool dirty = false;
 
@@ -165,6 +168,8 @@ public sealed partial class Calibration : TrackingMutation
                 WindowSize,
                 trackRestingFloor: true,
                 minAllowedMax: CalibrationParameter.MinShapeMax,
+                dropAlpha,
+                riseAlpha,
                 saveGeneration))
             {
                 dirty = true;
@@ -175,8 +180,8 @@ public sealed partial class Calibration : TrackingMutation
 
         if (CalibrateEyes)
         {
-            dirty |= CalibrateEyeOpenness(CalData.EyeOpennessLeft, ref data.Eye.Left.Openness, dt, saveGeneration);
-            dirty |= CalibrateEyeOpenness(CalData.EyeOpennessRight, ref data.Eye.Right.Openness, dt, saveGeneration);
+            dirty |= CalibrateEyeOpenness(CalData.EyeOpennessLeft, ref data.Eye.Left.Openness, dt, dropAlpha, riseAlpha, saveGeneration);
+            dirty |= CalibrateEyeOpenness(CalData.EyeOpennessRight, ref data.Eye.Right.Openness, dt, dropAlpha, riseAlpha, saveGeneration);
         }
 
         if (dirty)
@@ -185,7 +190,7 @@ public sealed partial class Calibration : TrackingMutation
         }
     }
 
-    private bool CalibrateEyeOpenness(CalibrationParameter eye, ref float openness, float dt, int saveGeneration)
+    private bool CalibrateEyeOpenness(CalibrationParameter eye, ref float openness, float dt, float dropAlpha, float riseAlpha, int saveGeneration)
     {
         bool dirty = eye.UpdateCalibration(
             openness,
@@ -196,6 +201,8 @@ public sealed partial class Calibration : TrackingMutation
             WindowSize,
             trackRestingFloor: false,
             minAllowedMax: MinEyeOpennessMax,
+            dropAlpha,
+            riseAlpha,
             saveGeneration);
 
         openness = eye.CalculateParameter(

@@ -15,7 +15,12 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
     private readonly Func<Guid, CameraControlCommand, bool> _send;
     private readonly TimeProvider _time;
     private readonly CameraStreamViewModel.Decoding? _decoding;
-    private readonly Dictionary<string, long> _expired = [];
+    private readonly bool _pauseWhenBlurred;
+    private readonly bool _asyncRaw;
+    private readonly Dictionary<(Guid ModuleId, string StreamId), long> _expired = [];
+    private readonly HashSet<(Guid ModuleId, string StreamId)> _live = [];
+    private readonly List<(Guid ModuleId, string StreamId)> _expiredToRemove = [];
+    private readonly List<CameraStreamSnapshot> _snapshots = [];
     private int _version;
     private bool _hasVersion;
 
@@ -27,11 +32,18 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
 
     [ObservableProperty] private bool _isFrozen;
 
-    public CameraStreamsViewModel(Func<Guid, CameraControlCommand, bool>? send = null, TimeProvider? time = null, CameraStreamViewModel.Decoding? decoding = null)
+    public CameraStreamsViewModel(
+        Func<Guid, CameraControlCommand, bool>? send = null,
+        TimeProvider? time = null,
+        CameraStreamViewModel.Decoding? decoding = null,
+        bool pauseWhenBlurred = false,
+        bool asyncRaw = false)
     {
         _send = send ?? ((_, _) => false);
         _time = time ?? TimeProvider.System;
         _decoding = decoding;
+        _pauseWhenBlurred = pauseWhenBlurred;
+        _asyncRaw = asyncRaw;
     }
 
     public ObservableCollection<CameraStreamViewModel> Streams { get; } = [];
@@ -49,8 +61,8 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
             return;
         }
 
-        IReadOnlyList<CameraStreamSnapshot> snapshots = registry.Snapshot();
-        Apply(snapshots);
+        registry.Snapshot(_snapshots);
+        Apply(_snapshots);
         _version = version;
         _hasVersion = true;
     }
@@ -72,6 +84,8 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
 
         Streams.Clear();
         _expired.Clear();
+        _live.Clear();
+        _snapshots.Clear();
         _hasVersion = false;
         OnPropertyChanged(HasCamerasArgs);
     }
@@ -95,17 +109,19 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
     private void Apply(IReadOnlyList<CameraStreamSnapshot> snapshots)
     {
         bool had = HasCameras;
-        HashSet<string> live = [];
-        foreach (CameraStreamSnapshot snapshot in snapshots.Take(CameraStreamRegistry.MaxStreams))
+        _live.Clear();
+        int count = Math.Min(snapshots.Count, CameraStreamRegistry.MaxStreams);
+        for (int i = 0; i < count; i++)
         {
-            string key = CameraStreamViewModel.KeyOf(snapshot.ModuleId, snapshot.StreamId);
-            live.Add(key);
+            CameraStreamSnapshot snapshot = snapshots[i];
+            (Guid ModuleId, string StreamId) key = (snapshot.ModuleId, snapshot.StreamId);
+            _live.Add(key);
             if (_expired.TryGetValue(key, out long dead) && snapshot.Sequence <= dead)
             {
                 continue;
             }
 
-            CameraStreamViewModel? stream = Streams.FirstOrDefault(s => s.Matches(snapshot));
+            CameraStreamViewModel? stream = FindStream(snapshot);
             if (stream == null)
             {
                 if (Streams.Count >= CameraStreamRegistry.MaxStreams)
@@ -113,7 +129,11 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
                     continue;
                 }
 
-                stream = new CameraStreamViewModel(snapshot, _send, _time, _decoding) { IsBlurred = IsBlurred, ShowGuides = ShowGuides };
+                stream = new CameraStreamViewModel(snapshot, _send, _time, _decoding, _pauseWhenBlurred, _asyncRaw)
+                {
+                    IsBlurred = IsBlurred,
+                    ShowGuides = ShowGuides,
+                };
                 Streams.Add(stream);
             }
 
@@ -124,11 +144,25 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
             }
         }
 
-        RemoveMissing(live);
+        RemoveMissing();
         if (had != HasCameras)
         {
             OnPropertyChanged(HasCamerasArgs);
         }
+    }
+
+    private CameraStreamViewModel? FindStream(CameraStreamSnapshot snapshot)
+    {
+        for (int i = 0; i < Streams.Count; i++)
+        {
+            CameraStreamViewModel candidate = Streams[i];
+            if (candidate.Matches(snapshot))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     private void Tick()
@@ -139,7 +173,7 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
             CameraStreamViewModel stream = Streams[i];
             if (!stream.Tick(IsFrozen))
             {
-                _expired[CameraStreamViewModel.KeyOf(stream.ModuleId, stream.StreamId)] = stream.LastSequence;
+                _expired[(stream.ModuleId, stream.StreamId)] = stream.LastSequence;
                 Streams.RemoveAt(i);
             }
         }
@@ -150,21 +184,35 @@ internal sealed partial class CameraStreamsViewModel : ObservableObject
         }
     }
 
-    private void RemoveMissing(HashSet<string> live)
+    private void RemoveMissing()
     {
         for (int i = Streams.Count - 1; i >= 0; i--)
         {
             CameraStreamViewModel stream = Streams[i];
-            if (!live.Contains(CameraStreamViewModel.KeyOf(stream.ModuleId, stream.StreamId)))
+            if (!_live.Contains((stream.ModuleId, stream.StreamId)))
             {
                 stream.Clear();
                 Streams.RemoveAt(i);
             }
         }
 
-        foreach (string key in _expired.Keys.Where(k => !live.Contains(k)).ToList())
+        if (_expired.Count > 0)
         {
-            _expired.Remove(key);
+            _expiredToRemove.Clear();
+            foreach ((Guid ModuleId, string StreamId) key in _expired.Keys)
+            {
+                if (!_live.Contains(key))
+                {
+                    _expiredToRemove.Add(key);
+                }
+            }
+
+            for (int i = 0; i < _expiredToRemove.Count; i++)
+            {
+                _expired.Remove(_expiredToRemove[i]);
+            }
+
+            _expiredToRemove.Clear();
         }
     }
 

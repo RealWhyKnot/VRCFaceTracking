@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
+using Avalonia.Styling;
 using Microsoft.Extensions.Logging;
 
 namespace VRCFaceTracking.Helpers;
@@ -14,24 +16,42 @@ internal sealed class LogLevelBrushConverter : IValueConverter
     private const string WarningKey = "SystemFillColorCautionBrush";
     private const string CriticalKey = "SystemFillColorCriticalBrush";
 
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => value is LogLevel level
-            ? level switch
-            {
-                LogLevel.Trace or LogLevel.Debug => Resolve(DimKey),
-                LogLevel.Warning => Resolve(WarningKey),
-                LogLevel.Error or LogLevel.Critical => Resolve(CriticalKey),
-                LogLevel.Information or LogLevel.None => AvaloniaProperty.UnsetValue,
-                _ => AvaloniaProperty.UnsetValue,
-            }
-            : AvaloniaProperty.UnsetValue;
+    private readonly ConcurrentDictionary<(ThemeVariant Variant, LogLevel Level), object> _cache = new();
 
-    private static object Resolve(string key)
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        Application? app = Application.Current;
-        return app is not null && app.TryFindResource(key, app.ActualThemeVariant, out object? brush) && brush is not null
-            ? brush
-            : AvaloniaProperty.UnsetValue;
+        if (value is not LogLevel level)
+        {
+            return AvaloniaProperty.UnsetValue;
+        }
+
+        string? key = level switch
+        {
+            LogLevel.Trace or LogLevel.Debug => DimKey,
+            LogLevel.Warning => WarningKey,
+            LogLevel.Error or LogLevel.Critical => CriticalKey,
+            LogLevel.Information or LogLevel.None => null,
+            _ => null,
+        };
+        if (key is null || Application.Current is not { } app)
+        {
+            return AvaloniaProperty.UnsetValue;
+        }
+
+        ThemeVariant variant = app.ActualThemeVariant;
+        (ThemeVariant Variant, LogLevel Level) cacheKey = (variant, level);
+        if (_cache.TryGetValue(cacheKey, out object? cached))
+        {
+            return cached;
+        }
+
+        if (app.TryFindResource(key, variant, out object? brush) && brush is not null)
+        {
+            _cache[cacheKey] = brush;
+            return brush;
+        }
+
+        return AvaloniaProperty.UnsetValue;
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

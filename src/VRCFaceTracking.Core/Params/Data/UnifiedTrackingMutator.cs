@@ -41,12 +41,26 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
             _inputBuffer.CopyPropertiesOf(input);
         }
 
+        bool applied = Enabled;
+        if (applied)
+        {
+            lock (_mutationsLock)
+            {
+                for (int i = 0; i < Mutations.Count; i++)
+                {
+                    if (Mutations[i] is TrackingGlitchFixes { IsActive: true } glitchFixes)
+                    {
+                        glitchFixes.CaptureRaw(_inputBuffer);
+                    }
+                }
+            }
+        }
+
         ExternalSource?.Merge(_inputBuffer);
 
         float rawLeft = _inputBuffer.Eye.Left.Openness;
         float rawRight = _inputBuffer.Eye.Right.Openness;
         var rawPreview = TrackingPreviewValues.From(_inputBuffer);
-        bool applied = Enabled;
 
         if (applied)
         {

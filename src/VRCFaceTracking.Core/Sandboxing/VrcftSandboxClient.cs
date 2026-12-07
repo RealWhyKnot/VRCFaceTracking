@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
@@ -8,7 +11,9 @@ namespace VRCFaceTracking.Core.Sandboxing;
 public sealed partial class VrcftSandboxClient : UdpFullDuplex
 {
     private readonly IPEndPoint _serverEndpoint;
+    private readonly SocketAddress _serverAddress;
     private readonly ILogger<VrcftSandboxClient> _logger;
+    private readonly EventUpdatePacket _reusableEventUpdate = new();
 
     public OnPacketReceivedCallback? OnPacketReceivedCallback { get; set; }
     public VrcftSandboxClient(int portNumber,
@@ -18,6 +23,7 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
         _logger = factory.CreateLogger<VrcftSandboxClient>();
 
         _serverEndpoint = new IPEndPoint(IPAddress.Loopback, portNumber);
+        _serverAddress = _serverEndpoint.Serialize();
 
         LogStartingSandboxProcessPort(_logger, Port);
     }
@@ -43,74 +49,139 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
         LogSandboxReceiveFailed(_logger, ex.SocketErrorCode);
     }
 
-    public override void OnBytesReceived(in byte[] data, in IPEndPoint endpoint)
+    protected override void OnBytesReceived(ReadOnlySpan<byte> data, int remotePort)
     {
-        if (VrcftPacketDecoder.TryDecodePacket(data, out IpcPacket? packet))
+        if (!VrcftPacketDecoder.TryReadPacketType(data, out IpcPacket.PacketType packetType))
         {
-            if (OnPacketReceivedCallback != null && packet.GetPacketType() != IpcPacket.PacketType.Unknown)
+            return;
+        }
+
+        if (packetType == IpcPacket.PacketType.EventUpdate)
+        {
+            OnPacketReceivedCallback? callback = OnPacketReceivedCallback;
+            if (callback != null)
             {
-                if (packet.GetPacketType() == IpcPacket.PacketType.SplitPacketChunk)
+                _reusableEventUpdate.SentTicks = data.Length >= 16 ? BinaryPrimitives.ReadInt64LittleEndian(data[8..]) : 0;
+                IpcPacket update = _reusableEventUpdate;
+                callback(in update);
+            }
+
+            return;
+        }
+
+        if (packetType == IpcPacket.PacketType.SplitPacketChunk)
+        {
+            if (OnPacketReceivedCallback == null)
+            {
+                return;
+            }
+
+            PartialPacket.DecodePacketToRented(data, out byte[]? rented, out int length);
+            if (rented != null)
+            {
+                try
                 {
-                    PartialPacket.DecodePacket(data, out byte[]? combinedData);
-                    if (combinedData.Length > 0)
-                    {
-                        OnBytesReceived(combinedData, endpoint);
-                    }
+                    HandleDecodedSpan(rented.AsSpan(0, length), remotePort);
                 }
-                else
+                finally
                 {
-                    OnPacketReceivedCallback(packet);
+                    ArrayPool<byte>.Shared.Return(rented);
                 }
             }
 
-            if (packet.GetPacketType() == IpcPacket.PacketType.Handshake)
+            return;
+        }
+
+        HandleDecodedSpan(data, remotePort);
+    }
+
+    private void HandleDecodedSpan(ReadOnlySpan<byte> data, int remotePort)
+    {
+        if (!VrcftPacketDecoder.TryDecodeSpan(data, out IpcPacket? packet))
+        {
+            return;
+        }
+
+        OnPacketReceivedCallback? callback = OnPacketReceivedCallback;
+        if (callback != null && packet.GetPacketType() is not (IpcPacket.PacketType.Unknown or IpcPacket.PacketType.SplitPacketChunk))
+        {
+            callback(in packet);
+        }
+
+        if (packet.GetPacketType() == IpcPacket.PacketType.Handshake)
+        {
+            var handshakePacket = (HandshakePacket)packet;
+            if (handshakePacket.IsValid)
             {
-                var handshakePacket = (HandshakePacket)packet;
-                if (handshakePacket.IsValid)
-                {
-                    LogReceivedAckHostPortHandshake(_logger, endpoint.Port);
-                    IsConnected = true;
-                    SendAllPendingPackets();
-                }
+                LogReceivedAckHostPortHandshake(_logger, remotePort);
+                IsConnected = true;
+                SendAllPendingPackets();
             }
         }
     }
 
+    public override void OnBytesReceived(in byte[] data, in IPEndPoint endpoint) =>
+        OnBytesReceived(data.AsSpan(), endpoint.Port);
+
     private const int ChunkSpacingMicroseconds = 50;
 
-    private static void SpaceChunk()
+    private static void SpaceChunk(Action? onAfterChunk)
     {
-        long target = System.Diagnostics.Stopwatch.GetTimestamp()
-            + (System.Diagnostics.Stopwatch.Frequency * ChunkSpacingMicroseconds / 1_000_000L);
-        while (System.Diagnostics.Stopwatch.GetTimestamp() < target)
+        long target = Stopwatch.GetTimestamp()
+            + (Stopwatch.Frequency * ChunkSpacingMicroseconds / 1_000_000L);
+        onAfterChunk?.Invoke();
+        while (Stopwatch.GetTimestamp() < target)
         {
             Thread.SpinWait(50);
         }
     }
 
-    private void SendData(in byte[] message) => ReceivingUdpClient.Send(message, message.Length, _serverEndpoint);
-    public void SendData(in IpcPacket packet)
+    private void SendRaw(ReadOnlySpan<byte> message) =>
+        ReceivingUdpClient.Client.SendTo(message, SocketFlags.None, _serverAddress);
+
+    public void SendData(in IpcPacket packet) => SendData(in packet, onAfterChunk: null);
+
+    public void SendData(in IpcPacket packet, Action? onAfterChunk)
     {
         if (IsConnected || packet.GetPacketType() == IpcPacket.PacketType.Handshake)
         {
             byte[] packetData = packet.GetBytes();
             if (packetData.Length > Mtu)
             {
-                byte[][] packetChunkBytes = PartialPacket.SplitPacketIntoChunks(packetData, Mtu);
-                foreach (byte[] packetChunk in packetChunkBytes)
-                {
-                    SendData(packetChunk);
-                    SpaceChunk();
-                }
+                SendChunked(packetData, onAfterChunk);
             }
             else
             {
-                SendData(packetData);
+                SendRaw(packetData);
             }
         }
         else
         {
             EventBus.Push(packet);
+        }
+    }
+
+    private void SendChunked(ReadOnlySpan<byte> packetData, Action? onAfterChunk)
+    {
+        int effectiveMtu = PartialPacket.EffectiveMtu(Mtu);
+        int maxPayload = PartialPacket.EffectiveChunkPayloadSize(Mtu);
+        int chunkCount = PartialPacket.ChunkCount(packetData.Length, maxPayload);
+        uint packetId = PartialPacket.NextPacketId();
+        byte[] chunkBuffer = ArrayPool<byte>.Shared.Rent(effectiveMtu);
+        try
+        {
+            int offset = 0;
+            for (uint i = 0; i < (uint)chunkCount; i++)
+            {
+                int written = PartialPacket.WriteChunk(packetData, offset, packetId, i, isLast: i == (uint)(chunkCount - 1), maxPayload, chunkBuffer);
+                offset += written - PartialPacket.HeaderSize;
+                SendRaw(chunkBuffer.AsSpan(0, written));
+                SpaceChunk(onAfterChunk);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunkBuffer);
         }
     }
 

@@ -5,26 +5,18 @@ namespace VRCFaceTracking.Core.Params.Expressions.Legacy.Lip;
 internal sealed class PositiveNegativeAveragedShape : ICombinedShape
 {
     private readonly SRanipal_LipShape_v2[] _positiveShapes, _negativeShapes;
-    private readonly float[] _positiveCache, _negativeCache;
     private readonly int _positiveCount, _negativeCount;
     private readonly bool _useMax;
 
     internal PositiveNegativeAveragedShape(SRanipal_LipShape_v2[] positiveShapes, SRanipal_LipShape_v2[] negativeShapes)
+        : this(positiveShapes, negativeShapes, useMax: false)
     {
-        _positiveShapes = positiveShapes;
-        _negativeShapes = negativeShapes;
-        _positiveCache = new float[positiveShapes.Length];
-        _negativeCache = new float[negativeShapes.Length];
-        _positiveCount = positiveShapes.Length;
-        _negativeCount = negativeShapes.Length;
     }
 
     internal PositiveNegativeAveragedShape(SRanipal_LipShape_v2[] positiveShapes, SRanipal_LipShape_v2[] negativeShapes, bool useMax)
     {
         _positiveShapes = positiveShapes;
         _negativeShapes = negativeShapes;
-        _positiveCache = new float[positiveShapes.Length];
-        _negativeCache = new float[negativeShapes.Length];
         _positiveCount = positiveShapes.Length;
         _negativeCount = negativeShapes.Length;
         _useMax = useMax;
@@ -39,29 +31,37 @@ internal sealed class PositiveNegativeAveragedShape : ICombinedShape
 
             for (int i = 0; i < _positiveCount; i++)
             {
-                _positiveCache[i] = UnifiedSRanMapper.GetTransformedShape(_positiveShapes[i], inputMap);
-                positive += _positiveCache[i];
+                positive += UnifiedSRanMapper.GetTransformedShape(_positiveShapes[i], inputMap);
             }
 
             for (int i = 0; i < _negativeCount; i++)
             {
-                _negativeCache[i] = UnifiedSRanMapper.GetTransformedShape(_negativeShapes[i], inputMap) * -1.0f;
-                negative += _negativeCache[i];
+                negative += UnifiedSRanMapper.GetTransformedShape(_negativeShapes[i], inputMap) * -1.0f;
             }
 
             return (positive / _positiveCount) + (negative / _negativeCount);
         }
 
+        float positiveMax = float.NegativeInfinity;
         for (int i = 0; i < _positiveCount; i++)
         {
-            _positiveCache[i] = UnifiedSRanMapper.GetTransformedShape(_positiveShapes[i], inputMap);
+            float value = UnifiedSRanMapper.GetTransformedShape(_positiveShapes[i], inputMap);
+            if (value > positiveMax)
+            {
+                positiveMax = value;
+            }
         }
 
+        float negativeMax = float.NegativeInfinity;
         for (int i = 0; i < _negativeCount; i++)
         {
-            _negativeCache[i] = UnifiedSRanMapper.GetTransformedShape(_negativeShapes[i], inputMap);
+            float value = UnifiedSRanMapper.GetTransformedShape(_negativeShapes[i], inputMap);
+            if (value > negativeMax)
+            {
+                negativeMax = value;
+            }
         }
 
-        return _positiveCache.Max() + ((-1) * _negativeCache.Max());
+        return positiveMax - negativeMax;
     }
 }

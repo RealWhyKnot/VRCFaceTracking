@@ -14,51 +14,27 @@ public sealed class Filter : TrackingMutation
     private const float MinimumCutoff = 0.001f;
     private const float LegacyDerivativeCutoffThreshold = 0.15f;
 
-    private readonly EuroFilter[] _shapes;
-    private readonly EuroFilter _gazeLeftX;
-    private readonly EuroFilter _gazeLeftY;
-    private readonly EuroFilter _gazeRightX;
-    private readonly EuroFilter _gazeRightY;
-    private readonly EuroFilter _pupilLeft;
-    private readonly EuroFilter _pupilRight;
-    private readonly EuroFilter _opennessLeft;
-    private readonly EuroFilter _opennessRight;
-    private readonly EuroFilter _headYaw;
-    private readonly EuroFilter _headPitch;
-    private readonly EuroFilter _headRoll;
-    private readonly EuroFilter _headPosX;
-    private readonly EuroFilter _headPosY;
-    private readonly EuroFilter _headPosZ;
+    private readonly EuroFilter[] _shapes = new EuroFilter[(int)UnifiedExpressions.Max];
+    private EuroFilter _gazeLeftX;
+    private EuroFilter _gazeLeftY;
+    private EuroFilter _gazeRightX;
+    private EuroFilter _gazeRightY;
+    private EuroFilter _pupilLeft;
+    private EuroFilter _pupilRight;
+    private EuroFilter _opennessLeft;
+    private EuroFilter _opennessRight;
+    private EuroFilter _headYaw;
+    private EuroFilter _headPitch;
+    private EuroFilter _headRoll;
+    private EuroFilter _headPosX;
+    private EuroFilter _headPosY;
+    private EuroFilter _headPosZ;
 
     private float _minCutoff = DefaultMinCutoff;
     private float _beta = DefaultBeta;
     private MutationFrameClock _clock;
 
     internal Func<double> NowSeconds { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
-
-    public Filter()
-    {
-        _shapes = new EuroFilter[(int)UnifiedExpressions.Max];
-        for (int i = 0; i < _shapes.Length; i++)
-        {
-            _shapes[i] = new EuroFilter(this);
-        }
-
-        _gazeLeftX = new EuroFilter(this);
-        _gazeLeftY = new EuroFilter(this);
-        _gazeRightX = new EuroFilter(this);
-        _gazeRightY = new EuroFilter(this);
-        _pupilLeft = new EuroFilter(this);
-        _pupilRight = new EuroFilter(this);
-        _opennessLeft = new EuroFilter(this);
-        _opennessRight = new EuroFilter(this);
-        _headYaw = new EuroFilter(this);
-        _headPitch = new EuroFilter(this);
-        _headRoll = new EuroFilter(this);
-        _headPosX = new EuroFilter(this);
-        _headPosY = new EuroFilter(this);
-        _headPosZ = new EuroFilter(this);
-    }
 
     [MutationProperty("Smoothing", true, Step = 0.05f)]
     public float Smoothing
@@ -128,27 +104,31 @@ public sealed class Filter : TrackingMutation
     public override void MutateData(ref UnifiedTrackingData data)
     {
         float dt = _clock.Measure(NowSeconds(), out bool reset);
+        float twoPiDt = 2f * MathF.PI * dt;
+        float minCutoff = _minCutoff;
+        float beta = _beta;
+        float alphaDeriv = EuroFilter.Alpha(DerivativeCutoff, twoPiDt);
 
         for (int i = 0; i < _shapes.Length; i++)
         {
-            data.Shapes[i].Weight = _shapes[i].Apply(data.Shapes[i].Weight, dt, reset);
+            data.Shapes[i].Weight = _shapes[i].Apply(data.Shapes[i].Weight, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
         }
 
-        data.Eye.Left.Openness = _opennessLeft.Apply(data.Eye.Left.Openness, dt, reset);
-        data.Eye.Left.PupilDiameter_MM = _pupilLeft.Apply(data.Eye.Left.PupilDiameter_MM, dt, reset);
-        data.Eye.Left.Gaze.x = _gazeLeftX.Apply(data.Eye.Left.Gaze.x, dt, reset);
-        data.Eye.Left.Gaze.y = _gazeLeftY.Apply(data.Eye.Left.Gaze.y, dt, reset);
+        data.Eye.Left.Openness = _opennessLeft.Apply(data.Eye.Left.Openness, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Eye.Left.PupilDiameter_MM = _pupilLeft.Apply(data.Eye.Left.PupilDiameter_MM, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Eye.Left.Gaze.x = _gazeLeftX.Apply(data.Eye.Left.Gaze.x, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Eye.Left.Gaze.y = _gazeLeftY.Apply(data.Eye.Left.Gaze.y, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
 
-        data.Eye.Right.Openness = _opennessRight.Apply(data.Eye.Right.Openness, dt, reset);
-        data.Eye.Right.PupilDiameter_MM = _pupilRight.Apply(data.Eye.Right.PupilDiameter_MM, dt, reset);
-        data.Eye.Right.Gaze.x = _gazeRightX.Apply(data.Eye.Right.Gaze.x, dt, reset);
-        data.Eye.Right.Gaze.y = _gazeRightY.Apply(data.Eye.Right.Gaze.y, dt, reset);
+        data.Eye.Right.Openness = _opennessRight.Apply(data.Eye.Right.Openness, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Eye.Right.PupilDiameter_MM = _pupilRight.Apply(data.Eye.Right.PupilDiameter_MM, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Eye.Right.Gaze.x = _gazeRightX.Apply(data.Eye.Right.Gaze.x, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Eye.Right.Gaze.y = _gazeRightY.Apply(data.Eye.Right.Gaze.y, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
 
-        data.Head.HeadYaw = _headYaw.Apply(data.Head.HeadYaw, dt, reset);
-        data.Head.HeadPitch = _headPitch.Apply(data.Head.HeadPitch, dt, reset);
-        data.Head.HeadRoll = _headRoll.Apply(data.Head.HeadRoll, dt, reset);
-        data.Head.HeadPosX = _headPosX.Apply(data.Head.HeadPosX, dt, reset);
-        data.Head.HeadPosY = _headPosY.Apply(data.Head.HeadPosY, dt, reset);
-        data.Head.HeadPosZ = _headPosZ.Apply(data.Head.HeadPosZ, dt, reset);
+        data.Head.HeadYaw = _headYaw.Apply(data.Head.HeadYaw, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Head.HeadPitch = _headPitch.Apply(data.Head.HeadPitch, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Head.HeadRoll = _headRoll.Apply(data.Head.HeadRoll, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Head.HeadPosX = _headPosX.Apply(data.Head.HeadPosX, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Head.HeadPosY = _headPosY.Apply(data.Head.HeadPosY, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
+        data.Head.HeadPosZ = _headPosZ.Apply(data.Head.HeadPosZ, dt, twoPiDt, minCutoff, beta, alphaDeriv, reset);
     }
 }

@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core;
-using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Sandboxing;
 using VRCFaceTracking.Core.Sandboxing.Ipc;
 using VRCFaceTracking.Core.Types;
@@ -31,7 +30,12 @@ internal sealed partial class ModuleProcessMain
                 QueueLatestUpdate();
                 break;
             case IpcPacket.PacketType.EventSetImageStream:
-                ImageStreamEnabled = ((EventSetImageStreamPacket)packet).Enabled;
+                bool enabled = ((EventSetImageStreamPacket)packet).Enabled;
+                ImageStreamEnabled = enabled;
+                if (!enabled)
+                {
+                    ClearPendingCameraFrames();
+                }
                 break;
             case IpcPacket.PacketType.EventCameraControl:
                 CameraControls.Enqueue(((CameraControlPacket)packet).Command, trackingModule as IModuleCameraControl, fileLogger);
@@ -100,17 +104,20 @@ internal sealed partial class ModuleProcessMain
         Wakeup.Set();
     }
 
+    private static void EnqueueCameraV2Frame(string streamId, IpcPacket packet) =>
+        EnqueueCameraFrame("v2:" + streamId, packet);
+
     private static void RunUpdateLoop(ExtTrackingModule trackingModule, VrcftSandboxClient client, ILogger fileLogger, CancellationToken cancellationToken)
     {
-        var snapshot = new UnifiedTrackingData();
         var controls = trackingModule as IModuleCameraControl;
         CameraFrameForwarder? forwarder = trackingModule is ICameraStreamProvider provider
-            ? new CameraFrameForwarder(provider, CameraControls.SupportedBy(controls, fileLogger), PacketsToSend.Enqueue, logger: fileLogger)
+            ? new CameraFrameForwarder(provider, CameraControls.SupportedBy(controls, fileLogger), EnqueueCameraV2Frame, logger: fileLogger)
             : null;
         byte[] scratch = new byte[ReplyUpdatePacket.PayloadSize];
         var timerResolution = new TimerResolutionHold(Logger);
         UpdateLoopDiagnostics? diagnostics = Logger.IsEnabled(LogLevel.Debug) ? new UpdateLoopDiagnostics(Logger) : null;
         bool sendFailing = false;
+        int unchangedTicks = 0;
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -123,31 +130,54 @@ internal sealed partial class ModuleProcessMain
             trackingModule.Update();
             long t1 = Stopwatch.GetTimestamp();
 
-            if (ImageStreamEnabled && forwarder != null && forwarder.Tick() > 0)
+            if (ImageStreamEnabled && forwarder != null)
             {
-                Wakeup.Set();
+                forwarder.Tick();
             }
 
             using (UnifiedTracking.LockData())
             {
-                snapshot.CopyPropertiesOf(UnifiedTracking.Data);
+                _ = UnifiedTracking.Data.Eye.UpdateDilationBounds();
+                ReplyUpdatePacket.CopyToScratch(UnifiedTracking.Data, scratch);
             }
 
-            var changed = ReplyUpdatePacket.CaptureIfChanged(snapshot, t1, scratch, Latest);
+            var changed = ReplyUpdatePacket.CreateIfChanged(scratch, t1, Latest);
             if (changed != null)
             {
-                sendFailing = !TrySendUpdate(client, changed, fileLogger, logFailure: !sendFailing);
-                Volatile.Write(ref Latest, changed);
-                diagnostics?.CountPush();
+                unchangedTicks = 0;
+                PublishChangedSample(client, changed, t1, fileLogger, ref sendFailing, diagnostics);
             }
+            else if (unchangedTicks < 24)
+            {
+                unchangedTicks++;
+            }
+
             timerResolution.Observe(t1, changed != null);
             diagnostics?.Record(t0, t1);
-
-            Thread.Sleep(1);
+            Thread.Sleep(AdaptiveSleepMs(unchangedTicks));
         }
 
         timerResolution.Release();
     }
+
+    private static void PublishChangedSample(VrcftSandboxClient client, ReplyUpdatePacket changed, long timestamp, ILogger fileLogger, ref bool sendFailing, UpdateLoopDiagnostics? diagnostics)
+    {
+        Volatile.Write(ref Latest, changed);
+        bool sent = TrySendUpdate(client, changed, fileLogger, logFailure: !sendFailing);
+        sendFailing = !sent;
+        if (sent)
+        {
+            Volatile.Write(ref LastSentSampleTicks, changed.SampleTicks);
+            Volatile.Write(ref LastKeyframeTicks, timestamp);
+        }
+
+        diagnostics?.CountPush();
+    }
+
+    private static int AdaptiveSleepMs(int unchangedTicks) =>
+        unchangedTicks < 8 ? 1
+        : unchangedTicks < 24 ? 2
+        : 4;
 
     private static bool TrySendUpdate(VrcftSandboxClient client, ReplyUpdatePacket packet, ILogger fileLogger, bool logFailure)
     {
@@ -188,8 +218,22 @@ internal sealed partial class ModuleProcessMain
         ReplyUpdatePacket? latest = Volatile.Read(ref Latest);
         if (latest != null)
         {
-            PacketsToSend.Enqueue(latest);
-            Wakeup.Set();
+            long now = Stopwatch.GetTimestamp();
+            long lastSentSample = Volatile.Read(ref LastSentSampleTicks);
+            long lastKeyframe = Volatile.Read(ref LastKeyframeTicks);
+            bool unsent = latest.SampleTicks > lastSentSample;
+            bool keepaliveDue = lastKeyframe == 0 || Stopwatch.GetElapsedTime(lastKeyframe, now).TotalMilliseconds >= KeyframeKeepaliveMs;
+            if (unsent || keepaliveDue)
+            {
+                if (latest.SampleTicks > lastSentSample)
+                {
+                    Volatile.Write(ref LastSentSampleTicks, latest.SampleTicks);
+                }
+
+                Volatile.Write(ref LastKeyframeTicks, now);
+                PacketsToSend.Enqueue(latest);
+                Wakeup.Set();
+            }
         }
         if (ImageStreamEnabled)
         {
@@ -216,8 +260,9 @@ internal sealed partial class ModuleProcessMain
         }
 
         timer.Restart();
-        PacketsToSend.Enqueue(new EncodedIpcPacket(IpcPacket.PacketType.DebugStreamFrame, new ImageFrameUpdatePacket(kind, x, y, data).GetBytes()));
-        Wakeup.Set();
+        string key = kind == ImageFrameUpdatePacket.EyeKind ? "legacy:eye" : "legacy:lip";
+        byte[] encoded = ImageFrameUpdatePacket.Encode(kind, x, y, data);
+        EnqueueCameraFrame(key, new EncodedIpcPacket(IpcPacket.PacketType.DebugStreamFrame, encoded));
     }
 
     private static void ApplyStatus(EventStatusUpdatePacket status, ExtTrackingModule trackingModule)
@@ -225,6 +270,7 @@ internal sealed partial class ModuleProcessMain
         trackingModule.Status = status.ModuleState;
         trackingModule.ModuleInformation.UsingEye = status.UsingEye;
         trackingModule.ModuleInformation.UsingExpression = status.UsingExpression;
+        Volatile.Write(ref LastKeyframeTicks, 0);
     }
 
     private static void SetVerbose(bool verbose)

@@ -17,6 +17,10 @@ internal sealed class ToggleRowViewModel : SettingRowViewModel
     private static readonly TimeSpan ActiveWindow = TimeSpan.FromSeconds(2);
 
     private readonly MutationProperty _property;
+    private (long Ticks, int BucketKind, int BucketValue) _cachedAgoKey = (long.MinValue, -1, -1);
+    private string? _cachedAgoText;
+    private long _cachedTipTicks = long.MinValue;
+    private string? _cachedTipText;
 
     public ToggleRowViewModel(TrackingCardViewModel card, MutationProperty property, bool showsContinuousState)
         : base(card, property)
@@ -79,21 +83,7 @@ internal sealed class ToggleRowViewModel : SettingRowViewModel
         {
             if (ReportsTriggers)
             {
-                DateTimeOffset? last = Unit!.LastTriggeredFor(Metadata!.Key);
-                if (last is not { } when)
-                {
-                    text = Resources.TrackingRow_Watching;
-                }
-                else if (now - when < ActiveWindow)
-                {
-                    text = Resources.TrackingRow_ActiveNow;
-                    active = true;
-                }
-                else
-                {
-                    text = TrackingText.Format(Resources.TrackingRow_LastActive, TrackingText.Ago(when, now));
-                    tip = when.ToLocalTime().ToString("F", CultureInfo.CurrentCulture);
-                }
+                (text, tip, active) = ResolveTriggerState(now);
             }
             else if (ShowsContinuousState)
             {
@@ -123,6 +113,41 @@ internal sealed class ToggleRowViewModel : SettingRowViewModel
             IsStateActive = active;
             OnPropertyChanged(IsStateActiveArgs);
         }
+    }
+
+    private (string Text, string? Tip, bool Active) ResolveTriggerState(DateTimeOffset now)
+    {
+        DateTimeOffset? last = Unit!.LastTriggeredFor(Metadata!.Key);
+        if (last is not { } when)
+        {
+            return (Resources.TrackingRow_Watching, null, false);
+        }
+
+        if (now - when < ActiveWindow)
+        {
+            return (Resources.TrackingRow_ActiveNow, null, true);
+        }
+
+        TimeSpan age = now - when;
+        (int kind, int bucketValue) = age < TimeSpan.FromSeconds(10) ? (0, 0)
+            : age < TimeSpan.FromMinutes(1) ? (1, (int)age.TotalSeconds)
+            : age < TimeSpan.FromHours(1) ? (2, (int)age.TotalMinutes)
+            : age < TimeSpan.FromDays(1) ? (3, (int)age.TotalHours)
+            : (4, 0);
+        (long Ticks, int BucketKind, int BucketValue) agoKey = (when.UtcTicks, kind, bucketValue);
+        if (_cachedAgoKey != agoKey || _cachedAgoText is null)
+        {
+            _cachedAgoKey = agoKey;
+            _cachedAgoText = TrackingText.Format(Resources.TrackingRow_LastActive, TrackingText.Ago(when, now));
+        }
+
+        if (_cachedTipTicks != when.UtcTicks || _cachedTipText is null)
+        {
+            _cachedTipTicks = when.UtcTicks;
+            _cachedTipText = when.ToLocalTime().ToString("F", CultureInfo.CurrentCulture);
+        }
+
+        return (_cachedAgoText, _cachedTipText, false);
     }
 
     public override void Refresh()

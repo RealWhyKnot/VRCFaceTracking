@@ -23,6 +23,12 @@ internal sealed class LevelBar : Control
 
     private const double BarHeight = 4;
 
+    private IBrush _trackBrush = Brushes.DimGray;
+    private IBrush _accentBrush = Brushes.DodgerBlue;
+    private IBrush _disabledBrush = Brushes.Gray;
+    private IBrush _secondaryBrush = Brushes.Gray;
+    private bool _brushesLoaded;
+
     static LevelBar()
     {
         AffectsRender<LevelBar>(ValueProperty, MinimumProperty, MaximumProperty, IsAdjustedProperty, IsPausedProperty);
@@ -81,14 +87,18 @@ internal sealed class LevelBar : Control
 
     public override void Render(DrawingContext context)
     {
+        if (!_brushesLoaded)
+        {
+            RefreshBrushes();
+        }
+
         double width = Bounds.Width;
         double y = (Bounds.Height - BarHeight) / 2;
-        IBrush track = Brush("ControlStrongFillColorDisabledBrush", Brushes.DimGray);
         IBrush fill = IsAdjusted && !IsPaused
-            ? Brush("AccentFillColorDefaultBrush", Brushes.DodgerBlue)
-            : Brush(IsAdjusted ? "TextFillColorDisabledBrush" : "TextFillColorSecondaryBrush", Brushes.Gray);
+            ? _accentBrush
+            : IsAdjusted ? _disabledBrush : _secondaryBrush;
         var radius = new CornerRadius(BarHeight / 2);
-        context.DrawRectangle(track, pen: null, new RoundedRect(new Rect(0, y, width, BarHeight), radius));
+        context.DrawRectangle(_trackBrush, pen: null, new RoundedRect(new Rect(0, y, width, BarHeight), radius));
         (double from, double to) = Span(Value, Minimum, Maximum);
         double x = from * width;
         double w = Math.Max((to - from) * width, to > from ? 2 : 0);
@@ -98,15 +108,31 @@ internal sealed class LevelBar : Control
         }
     }
 
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        RefreshBrushes();
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (string.Equals(change.Property.Name, "ActualThemeVariant", StringComparison.Ordinal))
         {
+            RefreshBrushes();
             InvalidateVisual();
         }
     }
 
-    private IBrush Brush(string key, IBrush fallback) =>
+    private void RefreshBrushes()
+    {
+        _trackBrush = ResolveBrush("ControlStrongFillColorDisabledBrush", Brushes.DimGray);
+        _accentBrush = ResolveBrush("AccentFillColorDefaultBrush", Brushes.DodgerBlue);
+        _disabledBrush = ResolveBrush("TextFillColorDisabledBrush", Brushes.Gray);
+        _secondaryBrush = ResolveBrush("TextFillColorSecondaryBrush", Brushes.Gray);
+        _brushesLoaded = true;
+    }
+
+    private IBrush ResolveBrush(string key, IBrush fallback) =>
         this.TryFindResource(key, ActualThemeVariant, out object? found) && found is IBrush brush ? brush : fallback;
 }

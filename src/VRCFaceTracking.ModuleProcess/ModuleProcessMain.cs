@@ -30,6 +30,9 @@ internal sealed partial class ModuleProcessMain
     private static readonly LogLevelGate Gate = new();
     private static FileLoggerProvider? LogFile;
     private static readonly ConcurrentQueue<IpcPacket> PacketsToSend = new();
+    private static readonly Lock CameraQueueLock = new();
+    private static readonly Dictionary<string, IpcPacket> PendingCameraFrames = new(StringComparer.Ordinal);
+    private static readonly Queue<string> PendingCameraOrder = new();
     private static readonly CameraControlInbox CameraControls = new();
     private static Timer? ConnectionTimer;
     private static volatile bool Connected;
@@ -37,7 +40,10 @@ internal sealed partial class ModuleProcessMain
 
     private static readonly AutoResetEvent Wakeup = new(initialState: false);
     private const int SendLoopFallbackWakeMs = 1000;
+    private const int KeyframeKeepaliveMs = 500;
     private static ReplyUpdatePacket? Latest;
+    private static long LastSentSampleTicks;
+    private static long LastKeyframeTicks;
     private static volatile bool ImageStreamEnabled;
     private const int ImageFrameIntervalMs = 90;
     private static readonly Stopwatch EyeFrameTimer = Stopwatch.StartNew();
@@ -166,8 +172,6 @@ internal sealed partial class ModuleProcessMain
 
     private static int VrcftMain(string modulePath, int serverPortNumber, int? parentPid, ILogger fileLogger)
     {
-        Thread.Sleep(50);
-
         if (parentPid.HasValue)
         {
             StartParentWatchdog(parentPid.Value);
@@ -321,16 +325,78 @@ internal sealed partial class ModuleProcessMain
         }
     }
 
+    private static void EnqueueCameraFrame(string streamKey, IpcPacket packet)
+    {
+        lock (CameraQueueLock)
+        {
+            if (!PendingCameraFrames.ContainsKey(streamKey))
+            {
+                PendingCameraOrder.Enqueue(streamKey);
+            }
+
+            PendingCameraFrames[streamKey] = packet;
+        }
+
+        Wakeup.Set();
+    }
+
+    private static bool TryDequeueCameraFrame([NotNullWhen(true)] out IpcPacket? packet)
+    {
+        lock (CameraQueueLock)
+        {
+            while (PendingCameraOrder.TryDequeue(out string? key))
+            {
+                if (PendingCameraFrames.Remove(key, out packet))
+                {
+                    return true;
+                }
+            }
+        }
+
+        packet = null;
+        return false;
+    }
+
+    private static bool HasPendingCameraFrames()
+    {
+        lock (CameraQueueLock)
+        {
+            return PendingCameraFrames.Count > 0;
+        }
+    }
+
+    private static void ClearPendingCameraFrames()
+    {
+        lock (CameraQueueLock)
+        {
+            PendingCameraFrames.Clear();
+            PendingCameraOrder.Clear();
+        }
+    }
+
     private static void RunSendLoop(VrcftSandboxClient client)
     {
-        while (WaitForPackets && !Cts.IsCancellationRequested)
+        void DrainPriority()
         {
             while (PacketsToSend.TryDequeue(out IpcPacket? pkt))
             {
                 client.SendData(pkt);
             }
+        }
 
-            if (PacketsToSend.IsEmpty)
+        Action drainPriority = DrainPriority;
+
+        while (WaitForPackets && !Cts.IsCancellationRequested)
+        {
+            DrainPriority();
+
+            if (TryDequeueCameraFrame(out IpcPacket? cameraFrame))
+            {
+                client.SendData(cameraFrame, drainPriority);
+                continue;
+            }
+
+            if (PacketsToSend.IsEmpty && !HasPendingCameraFrames())
             {
                 Wakeup.WaitOne(SendLoopFallbackWakeMs);
             }

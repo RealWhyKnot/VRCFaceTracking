@@ -28,15 +28,10 @@ public class UnifiedEyeData
     public float _leftDiameter, _rightDiameter;
 
     /// <summary>
-    /// Creates relevant data that combines the Left and Right single eye datas into a combined single eye data.
+    /// Updates the observed minimum and maximum average pupil dilation bounds from the current left and right eye diameters.
     /// </summary>
-    /// <returns>Relevant combined Left and Right Eye data</returns>
-    /// <remarks>
-    /// Pupil Dilation is averaged between both the Left and Right eye datas, and also normalizes the range between 0.0 - 1.0. 
-    /// The combined eye gaze is based off of the validity of the eye data; Both eyes being valid will return the averaged vectors between the two,
-    /// If only one is valid then the valid eye will control the gaze vector.
-    /// </remarks>
-    public UnifiedSingleEyeData Combined()
+    /// <returns>The current average pupil diameter in millimeters.</returns>
+    public float UpdateDilationBounds()
     {
         var averageDilation = (Left.PupilDiameter_MM + Right.PupilDiameter_MM) / 2.0f;
         var leftDiff = Math.Abs(_leftDiameter - Left.PupilDiameter_MM) > 0f;
@@ -54,6 +49,21 @@ public class UnifiedEyeData
         if (rightDiff)
             _rightDiameter = Right.PupilDiameter_MM;
 
+        return averageDilation;
+    }
+
+    /// <summary>
+    /// Creates relevant data that combines the Left and Right single eye datas into a combined single eye data.
+    /// </summary>
+    /// <returns>Relevant combined Left and Right Eye data</returns>
+    /// <remarks>
+    /// Pupil Dilation is averaged between both the Left and Right eye datas, and also normalizes the range between 0.0 - 1.0. 
+    /// The combined eye gaze is based off of the validity of the eye data; Both eyes being valid will return the averaged vectors between the two,
+    /// If only one is valid then the valid eye will control the gaze vector.
+    /// </remarks>
+    public UnifiedSingleEyeData Combined()
+    {
+        var averageDilation = UpdateDilationBounds();
         var normalizedDilation = (averageDilation - _minDilation) / (_maxDilation - _minDilation);
 
         return new UnifiedSingleEyeData
@@ -65,7 +75,7 @@ public class UnifiedEyeData
     }
     public void CopyPropertiesOf(UnifiedEyeData data)
     {
-        data.Combined();
+        data.UpdateDilationBounds();
 
         this.Left = data.Left;
         this.Right = data.Right;

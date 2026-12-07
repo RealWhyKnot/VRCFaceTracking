@@ -16,11 +16,12 @@ internal static class AvatarParameters
         .. TrackingOutput.HeadParameters,
     ];
 
-    private static readonly Lazy<string[]> LeftToVrchatNames = new(() =>
-        [.. TrackingOutput.AllParameters.Where(parameter => !SentAlongsideNativeFaceTracking.Contains(parameter))
-            .SelectMany(parameter => parameter.GetParamNames())
-            .Select(name => name.paramName)
-            .Distinct(StringComparer.Ordinal)]);
+    private static readonly Lazy<HashSet<string>> LeftToVrchatNames = new(() =>
+        new HashSet<string>(
+            TrackingOutput.AllParameters.Where(parameter => !SentAlongsideNativeFaceTracking.Contains(parameter))
+                .SelectMany(parameter => parameter.GetParamNames())
+                .Select(name => name.paramName),
+            StringComparer.Ordinal));
 
     internal static AvatarParameterSnapshot? Current { get; private set; }
 
@@ -50,7 +51,5 @@ internal static class AvatarParameters
         definition.Address is ['/', ..] address && Encoding.UTF8.GetByteCount(address) <= MaxAddressBytes;
 
     private static bool IsLeftToVrchat(IParameterDefinition definition) =>
-        LeftToVrchatNames.Value.Any(name =>
-            ParamAddressMatcher.Matches(definition.Address, name)
-            || ParamAddressMatcher.MatchesIndexed(definition.Address, name));
+        ParameterDefinitionIndex.MatchesAnyName(definition.Address, LeftToVrchatNames.Value);
 }

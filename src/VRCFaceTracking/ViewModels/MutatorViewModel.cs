@@ -24,6 +24,8 @@ internal sealed class MutatorViewModel : ObservableRecipient
     private readonly OscQueryService _oscQuery;
     private readonly DispatcherTimer _timer;
     private int _tick;
+    private int _rebuildPosted;
+    private int _rebuildDirty;
 
     public MutatorViewModel(UnifiedTrackingMutator trackingMutator, DeveloperSettings developer, OscQueryService oscQuery)
     {
@@ -237,8 +239,35 @@ internal sealed class MutatorViewModel : ObservableRecipient
         }
     }
 
-    private void OnSourceCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
-        Dispatcher.UIThread.Post(Rebuild);
+    private void OnSourceCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        Volatile.Write(ref _rebuildDirty, 1);
+        if (Interlocked.Exchange(ref _rebuildPosted, 1) == 0)
+        {
+            Dispatcher.UIThread.Post(RunCoalescedRebuild);
+        }
+    }
+
+    private void RunCoalescedRebuild()
+    {
+        while (true)
+        {
+            Volatile.Write(ref _rebuildDirty, 0);
+            try
+            {
+                Rebuild();
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _rebuildPosted, 0);
+            }
+
+            if (Volatile.Read(ref _rebuildDirty) == 0 || Interlocked.Exchange(ref _rebuildPosted, 1) != 0)
+            {
+                return;
+            }
+        }
+    }
 
     private void OnMutatorChanged(object? sender, PropertyChangedEventArgs e)
     {

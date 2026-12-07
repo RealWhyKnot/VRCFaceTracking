@@ -118,9 +118,19 @@ public sealed class ParameterAdjustment : TrackingMutation
 
     public override void MutateData(ref UnifiedTrackingData data)
     {
+        if (IsAllDefault())
+        {
+            return;
+        }
+
         foreach ((Func<ParameterAdjustment, (float Floor, float Ceiling)> range, UnifiedExpressions[] shapes) in ShapeRanges)
         {
             (float floor, float ceiling) = range(this);
+            if (floor == 0f && ceiling == 1f)
+            {
+                continue;
+            }
+
             foreach (UnifiedExpressions shape in shapes)
             {
                 ref float weight = ref data.Shapes[(int)shape].Weight;
@@ -128,13 +138,71 @@ public sealed class ParameterAdjustment : TrackingMutation
             }
         }
 
-        data.Head.HeadYaw = Rescale(data.Head.HeadYaw, HeadRotationYaw.Item1, HeadRotationYaw.Item2, -1f, 1f);
-        data.Head.HeadPitch = Rescale(data.Head.HeadPitch, HeadRotationPitch.Item1, HeadRotationPitch.Item2, -1f, 1f);
-        data.Head.HeadRoll = Rescale(data.Head.HeadRoll, HeadRotationRoll.Item1, HeadRotationRoll.Item2, -1f, 1f);
-        data.Head.HeadPosX = Rescale(data.Head.HeadPosX, HeadPositionX.Item1, HeadPositionX.Item2, -1f, 1f);
-        data.Head.HeadPosY = Rescale(data.Head.HeadPosY, HeadPositionY.Item1, HeadPositionY.Item2, -1f, 1f);
-        data.Head.HeadPosZ = Rescale(data.Head.HeadPosZ, HeadPositionZ.Item1, HeadPositionZ.Item2, -1f, 1f);
+        if (HeadRotationYaw is not (-1f, 1f))
+        {
+            data.Head.HeadYaw = Rescale(data.Head.HeadYaw, HeadRotationYaw.Item1, HeadRotationYaw.Item2, -1f, 1f);
+        }
+
+        if (HeadRotationPitch is not (-1f, 1f))
+        {
+            data.Head.HeadPitch = Rescale(data.Head.HeadPitch, HeadRotationPitch.Item1, HeadRotationPitch.Item2, -1f, 1f);
+        }
+
+        if (HeadRotationRoll is not (-1f, 1f))
+        {
+            data.Head.HeadRoll = Rescale(data.Head.HeadRoll, HeadRotationRoll.Item1, HeadRotationRoll.Item2, -1f, 1f);
+        }
+
+        if (HeadPositionX is not (-1f, 1f))
+        {
+            data.Head.HeadPosX = Rescale(data.Head.HeadPosX, HeadPositionX.Item1, HeadPositionX.Item2, -1f, 1f);
+        }
+
+        if (HeadPositionY is not (-1f, 1f))
+        {
+            data.Head.HeadPosY = Rescale(data.Head.HeadPosY, HeadPositionY.Item1, HeadPositionY.Item2, -1f, 1f);
+        }
+
+        if (HeadPositionZ is not (-1f, 1f))
+        {
+            data.Head.HeadPosZ = Rescale(data.Head.HeadPosZ, HeadPositionZ.Item1, HeadPositionZ.Item2, -1f, 1f);
+        }
     }
+
+    private bool IsAllDefault() =>
+        EyeBrowRaiser is (0f, 1f)
+        && EyeBrowLower is (0f, 1f)
+        && EyeSquint is (0f, 1f)
+        && EyeWide is (0f, 1f)
+        && CheekPuffSuck is (0f, 1f)
+        && CheekSquint is (0f, 1f)
+        && JawOpen is (0f, 1f)
+        && MouthClosed is (0f, 1f)
+        && JawX is (0f, 1f)
+        && JawZ is (0f, 1f)
+        && LipFunnel is (0f, 1f)
+        && LipSuck is (0f, 1f)
+        && LipPucker is (0f, 1f)
+        && MouthOpener is (0f, 1f)
+        && MouthSmile is (0f, 1f)
+        && MouthFrown is (0f, 1f)
+        && MouthStretch is (0f, 1f)
+        && MouthTightener is (0f, 1f)
+        && MouthPress is (0f, 1f)
+        && MouthX is (0f, 1f)
+        && MouthRaiser is (0f, 1f)
+        && Nose is (0f, 1f)
+        && NoseSneer is (0f, 1f)
+        && TongueOut is (0f, 1f)
+        && TongueMove is (0f, 1f)
+        && TongueOther is (0f, 1f)
+        && Neck is (0f, 1f)
+        && HeadRotationYaw is (-1f, 1f)
+        && HeadRotationPitch is (-1f, 1f)
+        && HeadRotationRoll is (-1f, 1f)
+        && HeadPositionX is (-1f, 1f)
+        && HeadPositionY is (-1f, 1f)
+        && HeadPositionZ is (-1f, 1f);
 
     internal const float MinimumGap = 0.01f;
 
