@@ -14,13 +14,6 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
-$hooksPath = & git config --get core.hooksPath 2>$null
-$global:LASTEXITCODE = 0
-if ([string]::IsNullOrWhiteSpace($hooksPath) -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot ".githooks"))) {
-	& git config core.hooksPath .githooks
-	Write-Host "git hooks enabled (.githooks)"
-}
-
 if ([string]::IsNullOrWhiteSpace($Version)) {
 	$stateDir = Join-Path $PSScriptRoot "build"
 	New-Item -ItemType Directory -Force -Path $stateDir | Out-Null

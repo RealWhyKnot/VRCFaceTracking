@@ -23,9 +23,7 @@ dotnet build VRCFaceTracking.slnx -c Release -p:Platform=x64
 
 On Linux and macOS, leave out `-p:Platform=x64`.
 
-CI also checks formatting with `dotnet format VRCFaceTracking.slnx --verify-no-changes`, so run `dotnet format VRCFaceTracking.slnx` before you commit. Warnings are treated as errors.
-
-The repo has git hooks in `.githooks`. `build.ps1` turns them on for you, or run `git config core.hooksPath .githooks`. The pre-push hook runs the restore, format check, build and style checks before every push.
+Run `dotnet format VRCFaceTracking.slnx` before you commit so `dotnet format VRCFaceTracking.slnx --verify-no-changes` passes. Warnings are treated as errors.
 
 Bugs and questions are welcome as issues. Security problems go through [the security policy](.github/SECURITY.md).
 
