@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Contracts;
+using VRCFaceTracking.Core.Models;
 using VRCFaceTracking.Core.Osc;
 
 namespace VRCFaceTracking.Core.Services;
@@ -26,20 +27,21 @@ public sealed partial class OscSendService
 
         _oscTarget.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is not (nameof(IOscTarget.OutPort) or nameof(IOscTarget.DestinationAddress)))
+            if (args.PropertyName is nameof(IOscTarget.OutPort) or nameof(IOscTarget.DestinationAddress))
             {
-                return;
+                ConnectIfValid();
             }
-
-            if (_oscTarget.OutPort == default
-                || !IPAddress.TryParse(_oscTarget.DestinationAddress, out IPAddress? address)
-                || address.AddressFamily != AddressFamily.InterNetwork)
-            {
-                return;
-            }
-
-            UpdateTarget(new IPEndPoint(address, _oscTarget.OutPort));
         };
+
+        ConnectIfValid();
+    }
+
+    private void ConnectIfValid()
+    {
+        if (OscTarget.TryEndpoint(_oscTarget.DestinationAddress, _oscTarget.OutPort, out IPEndPoint? endpoint))
+        {
+            UpdateTarget(endpoint);
+        }
     }
 
     private void UpdateTarget(IPEndPoint endpoint)
