@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Models;
@@ -11,6 +12,7 @@ public sealed class ExternalOscInputSettings
     [SavedSetting("ExternalOscInputEnabled", false)]
     public bool Enabled { get; set; }
 
+    [Range(OscTarget.MinPort, OscTarget.MaxPort)]
     [SavedSetting("ExternalOscInputPort", DefaultPort)]
     public int Port { get; set; } = DefaultPort;
 

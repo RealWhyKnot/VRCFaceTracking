@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -6,7 +5,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Contracts.Services;
+using VRCFaceTracking.Core.Models;
 using VRCFaceTracking.Core.Osc;
+using VRCFaceTracking.Core.Validation;
 
 namespace VRCFaceTracking.Core.Services;
 
@@ -20,6 +21,8 @@ public sealed partial class OscRecvService : BackgroundService
     private const int ReceiveTimeoutMs = 250;
     private const int MaxDatagramSize = 65536;
     private const int MaxBundleDepth = 8;
+
+    private static readonly ValidIpAddressAttribute AddressValidator = new();
 
     private Socket? _recvSocket;
     private readonly byte[] _recvBuffer = new byte[MaxDatagramSize];
@@ -65,26 +68,20 @@ public sealed partial class OscRecvService : BackgroundService
 
         _oscTarget.PropertyChanged += (_, args) =>
         {
-            if (string.Equals(args.PropertyName, nameof(_oscTarget.IsConnected), StringComparison.Ordinal))
+            if (args.PropertyName is not (nameof(IOscTarget.InPort) or nameof(IOscTarget.DestinationAddress)))
             {
                 return;
             }
 
-            var validationResults = new List<ValidationResult>();
-            var context = new ValidationContext(_oscTarget);
-
-            if (!Validator.TryValidateObject(_oscTarget, context, validationResults, validateAllProperties: true))
+            if (!AddressValidator.IsValid(_oscTarget.DestinationAddress))
             {
-                if (!string.Equals(_oscTarget.DestinationAddress, "127.0.0.1", StringComparison.Ordinal))
-                {
-                    _oscTarget.DestinationAddress = "127.0.0.1";
-                }
+                _oscTarget.DestinationAddress = OscTarget.DefaultDestinationAddress;
                 return;
             }
 
-            if (IPAddress.TryParse(_oscTarget.DestinationAddress, out IPAddress? address))
+            if (OscTarget.TryEndpoint(_oscTarget.DestinationAddress, _oscTarget.InPort, out IPEndPoint? endpoint))
             {
-                UpdateTarget(new IPEndPoint(address, _oscTarget.InPort));
+                UpdateTarget(endpoint);
             }
         };
     }
@@ -92,6 +89,11 @@ public sealed partial class OscRecvService : BackgroundService
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         await _settingsService.LoadAsync(_oscTarget, cancellationToken).ConfigureAwait(false);
+
+        if (_recvSocket == null && OscTarget.TryEndpoint(_oscTarget.DestinationAddress, _oscTarget.InPort, out IPEndPoint? endpoint))
+        {
+            UpdateTarget(endpoint);
+        }
 
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
     }

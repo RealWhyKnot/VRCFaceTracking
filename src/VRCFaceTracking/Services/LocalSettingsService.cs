@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Reflection;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,7 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
     private volatile bool _isInitialized;
     private readonly SemaphoreSlim _initSemaphore = new(1, 1);
     private readonly Lock _settingsLock = new();
+    private readonly Dictionary<object, int> _loading = new(ReferenceEqualityComparer.Instance);
 
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private long _saveGeneration;
@@ -155,10 +157,9 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
     {
         await InitializeAsync(cancellationToken);
 
-        string json = await JsonText.StringifyAsync(value, cancellationToken);
         lock (_settingsLock)
         {
-            _settings[key] = json;
+            StoreSetting(key, value);
         }
 
         _ = FlushAfterDebounceAsync(Interlocked.Increment(ref _saveGeneration), CancellationToken.None);
@@ -166,55 +167,54 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     public async Task LoadAsync(object target, CancellationToken cancellationToken)
     {
-        Type type = target.GetType();
-        PropertyInfo[] properties = type.GetProperties();
-
-        foreach (PropertyInfo property in properties)
+        BeginLoad(target);
+        try
         {
-            object[] attributes = property.GetCustomAttributes(typeof(SavedSettingAttribute), inherit: false);
-
-            if (attributes.Length <= 0)
+            var loaded = new List<(PropertyInfo Property, object? Value)>();
+            foreach ((PropertyInfo property, SavedSettingAttribute attribute) in SavedSettings(target))
             {
-                continue;
+                object? setting = await ReadSettingAsync(attribute.SettingName, attribute.DefaultValue, attribute.ForceLocal, cancellationToken);
+                loaded.Add((property, ValidatedSetting(property, attribute, setting)));
             }
 
-            var savedSettingAttribute = (SavedSettingAttribute)attributes[0];
-            string settingName = savedSettingAttribute.SettingName;
-            object? defaultValue = savedSettingAttribute.DefaultValue;
-
-            object? setting = await ReadSettingAsync(settingName, defaultValue, savedSettingAttribute.ForceLocal, cancellationToken);
-            object? convertedSetting;
-            try
+            foreach ((PropertyInfo property, object? value) in loaded)
             {
-                convertedSetting = Convert.ChangeType(setting, property.PropertyType, CultureInfo.InvariantCulture);
+                property.SetValue(target, value);
             }
-            catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
-            {
-                convertedSetting = defaultValue;
-            }
-
-            property.SetValue(target, convertedSetting);
+        }
+        finally
+        {
+            EndLoad(target);
         }
     }
 
     public async Task SaveAsync(object target, CancellationToken cancellationToken)
     {
-        Type type = target.GetType();
-        PropertyInfo[] properties = type.GetProperties();
+        await InitializeAsync(cancellationToken);
 
-        foreach (PropertyInfo property in properties)
+        lock (_settingsLock)
         {
-            object[] attributes = property.GetCustomAttributes(typeof(SavedSettingAttribute), inherit: false);
-
-            if (attributes.Length <= 0)
+            if (_loading.ContainsKey(target))
             {
-                continue;
+                return;
             }
 
-            var savedSettingAttribute = (SavedSettingAttribute)attributes[0];
-            string settingName = savedSettingAttribute.SettingName;
+            var values = new List<(string Key, object? Value)>();
+            foreach ((PropertyInfo property, SavedSettingAttribute attribute) in SavedSettings(target))
+            {
+                object? value = property.GetValue(target);
+                if (!IsPropertyValid(property, value))
+                {
+                    return;
+                }
 
-            await SaveSettingAsync(settingName, property.GetValue(target), savedSettingAttribute.ForceLocal, cancellationToken);
+                values.Add((attribute.SettingName, value));
+            }
+
+            foreach ((string key, object? value) in values)
+            {
+                StoreSetting(key, value);
+            }
         }
 
         await FlushAsync(cancellationToken);
@@ -229,6 +229,92 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
         Interlocked.Increment(ref _saveGeneration);
         await WriteSettingsAsync(cancellationToken);
+    }
+
+    private static IEnumerable<(PropertyInfo Property, SavedSettingAttribute Attribute)> SavedSettings(object target)
+    {
+        foreach (PropertyInfo property in target.GetType().GetProperties())
+        {
+            if (property.GetCustomAttribute<SavedSettingAttribute>(inherit: false) is { } attribute)
+            {
+                yield return (property, attribute);
+            }
+        }
+    }
+
+    private object? ValidatedSetting(PropertyInfo property, SavedSettingAttribute attribute, object? setting)
+    {
+        Type type = property.PropertyType;
+        if (setting == null && type.IsValueType && Nullable.GetUnderlyingType(type) == null)
+        {
+            LogSettingInvalidUsingDefault(_logger, attribute.SettingName, "null");
+            return attribute.DefaultValue;
+        }
+
+        object? converted;
+        try
+        {
+            converted = Convert.ChangeType(setting, type, CultureInfo.InvariantCulture);
+        }
+        catch (Exception e) when (e is InvalidCastException or FormatException or OverflowException)
+        {
+            LogSettingInvalidUsingDefault(_logger, attribute.SettingName, FormatLogValue(setting));
+            return attribute.DefaultValue;
+        }
+
+        if (!IsPropertyValid(property, converted))
+        {
+            LogSettingInvalidUsingDefault(_logger, attribute.SettingName, FormatLogValue(converted));
+            return attribute.DefaultValue;
+        }
+
+        return converted;
+    }
+
+    private static bool IsPropertyValid(PropertyInfo property, object? value)
+    {
+        foreach (ValidationAttribute validation in property.GetCustomAttributes<ValidationAttribute>(inherit: true))
+        {
+            if (!validation.IsValid(value))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string FormatLogValue(object? value)
+    {
+        const int MaxLength = 64;
+        string text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "null";
+        return text.Length <= MaxLength ? text : string.Concat(text.AsSpan(0, MaxLength), "...");
+    }
+
+    private void StoreSetting(string key, object? value) => _settings[key] = JsonConvert.SerializeObject(value);
+
+    private void BeginLoad(object target)
+    {
+        lock (_settingsLock)
+        {
+            _loading[target] = _loading.GetValueOrDefault(target) + 1;
+        }
+    }
+
+    private void EndLoad(object target)
+    {
+        lock (_settingsLock)
+        {
+            int remaining = _loading[target] - 1;
+            if (remaining == 0)
+            {
+                _loading.Remove(target);
+            }
+            else
+            {
+                _loading[target] = remaining;
+            }
+        }
     }
 
     private async Task FlushAfterDebounceAsync(long generation, CancellationToken cancellationToken)
@@ -276,6 +362,9 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Setting {Key} could not be parsed; using its default: {Message}")]
     private static partial void LogSettingCouldNotParsedUsing(ILogger logger, string key, string message);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Setting {Key} holds an invalid value {Value}; using its default")]
+    private static partial void LogSettingInvalidUsingDefault(ILogger logger, string key, string value);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to save settings")]
     private static partial void LogFailedSaveSettings(ILogger logger, Exception exception);
