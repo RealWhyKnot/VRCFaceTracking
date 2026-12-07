@@ -90,10 +90,10 @@ public sealed partial class OscQueryConfigParser : IDisposable
     private async Task ResolveNameFromConfigFileAsync(OscQueryAvatarInfo avatarInfo, CancellationToken cancellationToken)
     {
         LogAttemptingResolveAvatarConfigFile(_parserLogger, avatarInfo.Id);
-        (IAvatarInfo avatarInfo, List<Parameter> relevantParameters)? configFileInfo = await _configParser.ParseAvatarAsync(avatarInfo.Id, skipParams: true, fullFaceTracking: false, cancellationToken).ConfigureAwait(false);
-        if (!string.IsNullOrEmpty(configFileInfo?.avatarInfo.Name))
+        string? name = await _configParser.FindAvatarNameAsync(avatarInfo.Id, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(name))
         {
-            avatarInfo.Name = configFileInfo.Value.avatarInfo.Name;
+            avatarInfo.Name = name;
             LogSuccessfullyFoundConfigContainingAvatar(_parserLogger, avatarInfo.Name);
         }
         else

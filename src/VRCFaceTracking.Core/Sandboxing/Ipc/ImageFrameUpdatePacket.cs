@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace VRCFaceTracking.Core.Sandboxing.Ipc;
 
 public sealed class ImageFrameUpdatePacket : IpcPacket
@@ -30,20 +32,24 @@ public sealed class ImageFrameUpdatePacket : IpcPacket
 
     public override PacketType GetPacketType() => PacketType.DebugStreamFrame;
 
-    public override byte[] GetBytes()
+    public override byte[] GetBytes() => Encode(Kind, Width, Height, _data);
+
+    public static byte[] Encode(byte kind, int width, int height, ReadOnlySpan<byte> data)
     {
-        byte[] packet = new byte[HeaderSize + _data.Length];
-        Buffer.BlockCopy(HandshakeMagic, 0, packet, 0, PacketMagicSize);
-        BitConverter.TryWriteBytes(packet.AsSpan(4), (uint)GetPacketType());
-        packet[8] = Kind;
-        BitConverter.TryWriteBytes(packet.AsSpan(9), Width);
-        BitConverter.TryWriteBytes(packet.AsSpan(13), Height);
-        BitConverter.TryWriteBytes(packet.AsSpan(17), _data.Length);
-        Buffer.BlockCopy(_data, 0, packet, HeaderSize, _data.Length);
+        byte[] packet = new byte[HeaderSize + data.Length];
+        HandshakeMagic.CopyTo(packet.AsSpan());
+        BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4), (uint)PacketType.DebugStreamFrame);
+        packet[8] = kind;
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(9), width);
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(13), height);
+        BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(17), data.Length);
+        data.CopyTo(packet.AsSpan(HeaderSize));
         return packet;
     }
 
-    public override void Decode(in byte[] data)
+    public override void Decode(in byte[] data) => Decode(data.AsSpan());
+
+    internal void Decode(ReadOnlySpan<byte> data)
     {
         if (data.Length < HeaderSize)
         {
@@ -51,9 +57,9 @@ public sealed class ImageFrameUpdatePacket : IpcPacket
         }
 
         Kind = data[8];
-        Width = BitConverter.ToInt32(data, 9);
-        Height = BitConverter.ToInt32(data, 13);
-        int length = BitConverter.ToInt32(data, 17);
+        Width = BinaryPrimitives.ReadInt32LittleEndian(data[9..]);
+        Height = BinaryPrimitives.ReadInt32LittleEndian(data[13..]);
+        int length = BinaryPrimitives.ReadInt32LittleEndian(data[17..]);
         if (Kind > LipKind ||
             Width < 1 || Width > MaxDimension ||
             Height < 1 || Height > MaxDimension ||
@@ -63,7 +69,6 @@ public sealed class ImageFrameUpdatePacket : IpcPacket
             throw new InvalidDataException("Image frame packet is malformed");
         }
 
-        _data = new byte[length];
-        Buffer.BlockCopy(data, HeaderSize, _data, 0, length);
+        _data = data.Slice(HeaderSize, length).ToArray();
     }
 }

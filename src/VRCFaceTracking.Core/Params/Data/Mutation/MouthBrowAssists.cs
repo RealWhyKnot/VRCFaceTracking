@@ -56,10 +56,19 @@ public sealed class MouthBrowAssists : TrackingMutation
     private void ApplyIdleClose(ref UnifiedTrackingData data, double now, double dt)
     {
         float jaw = data.Shapes[(int)UnifiedExpressions.JawOpen].Weight;
-        UnifiedTrackingData local = data;
         bool candidate = jaw >= 0.08f && jaw <= 0.28f
-            && data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight <= 0.20f
-            && IdleActivityShapes.Max(s => local.Shapes[(int)s].Weight) <= 0.20f;
+            && data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight <= 0.20f;
+        if (candidate)
+        {
+            for (int i = 0; i < IdleActivityShapes.Length; i++)
+            {
+                if (data.Shapes[(int)IdleActivityShapes[i]].Weight > 0.20f)
+                {
+                    candidate = false;
+                    break;
+                }
+            }
+        }
 
         if (!candidate)
         {

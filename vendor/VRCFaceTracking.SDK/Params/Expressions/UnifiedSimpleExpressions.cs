@@ -50,4 +50,20 @@ public static class UnifiedSimplifier
             exp.Shapes[(int)UnifiedExpressions.MouthFrownLeft].Weight > exp.Shapes[(int)UnifiedExpressions.MouthStretchLeft].Weight ?
             exp.Shapes[(int)UnifiedExpressions.MouthFrownLeft].Weight : exp.Shapes[(int)UnifiedExpressions.MouthStretchLeft].Weight },
     };
+
+    internal static readonly Func<UnifiedTrackingData, float>[] ExpressionTable = CreateExpressionTable();
+
+    private static Func<UnifiedTrackingData, float>[] CreateExpressionTable()
+    {
+        var table = new Func<UnifiedTrackingData, float>[ExpressionMap.Count];
+        foreach (var pair in ExpressionMap)
+        {
+            table[(int)pair.Key] = pair.Value;
+        }
+
+        return table;
+    }
+
+    internal static float Evaluate(UnifiedSimpleExpressions expression, UnifiedTrackingData data) =>
+        ExpressionTable[(int)expression].Invoke(data);
 }

@@ -14,6 +14,8 @@ public sealed partial class BinaryFaceDataSender : IHostedService
     private readonly byte[] _blob = new byte[NativeFaceBlob.Length];
     private readonly OscMessage _message;
     private volatile bool _avatarUsesNativeFaceTracking;
+    private bool _hasSent;
+    private bool _lastAllParametersRelevant;
 
     public BinaryFaceDataSender(ILogger<BinaryFaceDataSender> logger)
     {
@@ -32,6 +34,7 @@ public sealed partial class BinaryFaceDataSender : IHostedService
     public void SetAvatar(IAvatarInfo avatar)
     {
         bool usesNativeFaceTracking = avatar is { FullFaceTracking: true };
+        Volatile.Write(ref _hasSent, false);
         if (usesNativeFaceTracking == _avatarUsesNativeFaceTracking)
         {
             return;
@@ -57,17 +60,29 @@ public sealed partial class BinaryFaceDataSender : IHostedService
     public Task StopAsync(CancellationToken cancellationToken)
     {
         TrackingOutput.DataUpdated -= OnDataUpdated;
+        Volatile.Write(ref _hasSent, false);
         return Task.CompletedTask;
     }
 
     internal void OnDataUpdated(object? sender, TrackingDataEventArgs e)
     {
-        if ((!_avatarUsesNativeFaceTracking && !ParameterSenderService.AllParametersRelevantStatic) || !TrackingActive())
+        bool allRelevant = ParameterSenderService.AllParametersRelevantStatic;
+        if ((!_avatarUsesNativeFaceTracking && !allRelevant) || !TrackingActive())
         {
             return;
         }
 
-        NativeFaceBlob.Write(e.Data, _blob);
+        Span<byte> next = stackalloc byte[NativeFaceBlob.Length];
+        NativeFaceBlob.Write(e.Data, next);
+
+        if (Volatile.Read(ref _hasSent) && allRelevant == _lastAllParametersRelevant && next.SequenceEqual(_blob))
+        {
+            return;
+        }
+
+        next.CopyTo(_blob);
+        _lastAllParametersRelevant = allRelevant;
+        Volatile.Write(ref _hasSent, true);
         ParameterSenderService.Enqueue(_message);
     }
 

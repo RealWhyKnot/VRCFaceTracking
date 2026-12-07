@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using VRCFaceTracking.Core.Sandboxing.Ipc;
@@ -24,6 +26,7 @@ public class UdpFullDuplex : IDisposable
     protected SimpleEventBus EventBus { get; } = new();
     private readonly Thread _receiveThread;
     private readonly CancellationTokenSource _cts = new();
+    private readonly ConcurrentDictionary<int, SocketAddress> _loopbackAddresses = new();
     private bool _disposed;
     public int Mtu { get; } = EthernetFrameSize;
 
@@ -92,13 +95,15 @@ public class UdpFullDuplex : IDisposable
 
     private void Listen()
     {
-        var remoteEndPoint = new IPEndPoint(IPAddress.Any, 0);
+        Socket socket = ReceivingUdpClient.Client;
+        byte[] receiveBuffer = new byte[65536];
+        var remoteAddress = new SocketAddress(AddressFamily.InterNetwork);
         while (!_cts.IsCancellationRequested)
         {
-            byte[] buffer;
+            int received;
             try
             {
-                buffer = ReceivingUdpClient.Receive(ref remoteEndPoint);
+                received = socket.ReceiveFrom(receiveBuffer.AsSpan(), SocketFlags.None, remoteAddress);
             }
             catch (ObjectDisposedException)
             {
@@ -114,9 +119,10 @@ public class UdpFullDuplex : IDisposable
                 continue;
             }
 
-            if (buffer.Length > 0)
+            if (received > 0)
             {
-                OnBytesReceived(buffer, remoteEndPoint);
+                int remotePort = remoteAddress.Size >= 4 ? (remoteAddress[2] << 8) | remoteAddress[3] : 0;
+                OnBytesReceived(receiveBuffer.AsSpan(0, received), remotePort);
             }
         }
     }
@@ -158,7 +164,51 @@ public class UdpFullDuplex : IDisposable
         }
     }
 
-    private void SendData(in byte[] message, in IPEndPoint remoteEndpoint) => ReceivingUdpClient.Send(message, message.Length, remoteEndpoint);
+    private SocketAddress GetLoopbackAddress(int port) =>
+        _loopbackAddresses.GetOrAdd(port, static p => new IPEndPoint(IPAddress.Loopback, p).Serialize());
+
+    private void SendRaw(ReadOnlySpan<byte> message, IPEndPoint remoteEndpoint) =>
+        ReceivingUdpClient.Client.SendTo(message, SocketFlags.None, remoteEndpoint);
+
+    private void SendRaw(ReadOnlySpan<byte> message, SocketAddress remoteAddress) =>
+        ReceivingUdpClient.Client.SendTo(message, SocketFlags.None, remoteAddress);
+
+    private void SendChunked(ReadOnlySpan<byte> packetData, IPEndPoint remoteEndpoint) =>
+        SendChunked(packetData, remoteEndpoint, remoteAddress: null);
+
+    private void SendChunked(ReadOnlySpan<byte> packetData, SocketAddress remoteAddress) =>
+        SendChunked(packetData, remoteEndpoint: null, remoteAddress);
+
+    private void SendChunked(ReadOnlySpan<byte> packetData, IPEndPoint? remoteEndpoint, SocketAddress? remoteAddress)
+    {
+        int effectiveMtu = PartialPacket.EffectiveMtu(Mtu);
+        int maxPayload = PartialPacket.EffectiveChunkPayloadSize(Mtu);
+        int chunkCount = PartialPacket.ChunkCount(packetData.Length, maxPayload);
+        uint packetId = PartialPacket.NextPacketId();
+        byte[] chunkBuffer = ArrayPool<byte>.Shared.Rent(effectiveMtu);
+        try
+        {
+            int offset = 0;
+            for (uint i = 0; i < (uint)chunkCount; i++)
+            {
+                int written = PartialPacket.WriteChunk(packetData, offset, packetId, i, isLast: i == (uint)(chunkCount - 1), maxPayload, chunkBuffer);
+                offset += written - PartialPacket.HeaderSize;
+                ReadOnlySpan<byte> chunk = chunkBuffer.AsSpan(0, written);
+                if (remoteEndpoint != null)
+                {
+                    SendRaw(chunk, remoteEndpoint);
+                }
+                else
+                {
+                    SendRaw(chunk, remoteAddress!);
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunkBuffer);
+        }
+    }
 
     public void SendData(in IpcPacket packet, in IPEndPoint remoteEndpoint)
     {
@@ -167,15 +217,11 @@ public class UdpFullDuplex : IDisposable
             byte[] packetData = packet.GetBytes();
             if (packetData.Length > Mtu)
             {
-                byte[][] packetChunkBytes = PartialPacket.SplitPacketIntoChunks(packetData, Mtu);
-                foreach (byte[] packetChunk in packetChunkBytes)
-                {
-                    SendData(packetChunk, remoteEndpoint);
-                }
+                SendChunked(packetData, remoteEndpoint);
             }
             else
             {
-                SendData(packetData, remoteEndpoint);
+                SendRaw(packetData, remoteEndpoint);
             }
         }
         else
@@ -189,23 +235,27 @@ public class UdpFullDuplex : IDisposable
         if (IsConnected || packet.GetPacketType() == IpcPacket.PacketType.Handshake)
         {
             byte[] packetData = packet.GetBytes();
+            SocketAddress remoteAddress = GetLoopbackAddress(remotePort);
             if (packetData.Length > Mtu)
             {
-                byte[][] packetChunkBytes = PartialPacket.SplitPacketIntoChunks(packetData, Mtu);
-                foreach (byte[] packetChunk in packetChunkBytes)
-                {
-                    SendData(packetChunk, new IPEndPoint(IPAddress.Loopback, remotePort));
-                }
+                SendChunked(packetData, remoteAddress);
             }
             else
             {
-                SendData(packetData, new IPEndPoint(IPAddress.Loopback, remotePort));
+                SendRaw(packetData, remoteAddress);
             }
         }
         else
         {
             EventBus.Push(packet);
         }
+    }
+
+    protected virtual void OnBytesReceived(ReadOnlySpan<byte> data, int remotePort)
+    {
+        byte[] copy = data.ToArray();
+        var endpoint = new IPEndPoint(IPAddress.Loopback, remotePort);
+        OnBytesReceived(in copy, in endpoint);
     }
 
     public virtual void OnBytesReceived(in byte[] data, in IPEndPoint endpoint)

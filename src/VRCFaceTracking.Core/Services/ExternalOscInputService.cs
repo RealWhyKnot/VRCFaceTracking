@@ -12,6 +12,7 @@ namespace VRCFaceTracking.Core.Services;
 
 public sealed partial class ExternalOscInputService : IExternalTrackingSource, IDisposable
 {
+    private const int MaxAddressLength = 256;
     private const int MaxBundleDepth = 8;
     private const int ReceiveTimeoutMs = 250;
     private const int MaxDatagramSize = 65535;
@@ -214,14 +215,40 @@ public sealed partial class ExternalOscInputService : IExternalTrackingSource, I
         }
     }
 
-    internal bool Ingest(byte[] buffer, int length)
+    internal bool Ingest(byte[] buffer, int length) =>
+        Ingest(buffer.AsSpan(0, Math.Clamp(length, 0, buffer.Length)));
+
+    internal bool Ingest(ReadOnlySpan<byte> datagram)
     {
+        Span<char> addressBuffer = stackalloc char[MaxAddressLength];
+        long now = 0;
         bool any = false;
-        Dispatch(buffer, 0, length, depth: 0, ref any);
+        if (OscCodec.IsBundle(datagram))
+        {
+            now = _time.GetTimestamp();
+            lock (_valuesLock)
+            {
+                DispatchBundleLocked(datagram, depth: 0, now, addressBuffer, ref any);
+            }
+        }
+        else if (OscCodec.TryReadFirstValue(datagram, addressBuffer, out int addressLength, out OscValue firstValue)
+            && firstValue.Type == OscValueType.Float
+            && float.IsFinite(firstValue.FloatValue)
+            && ExternalOscParameterMap.Resolve(addressBuffer[..addressLength]) is { } target)
+        {
+            now = _time.GetTimestamp();
+            lock (_valuesLock)
+            {
+                StoreLocked(target, firstValue.FloatValue, now);
+            }
+
+            any = true;
+        }
+
         if (any)
         {
             Interlocked.Increment(ref _version);
-            Count();
+            Count(now);
             _arrived.Set();
         }
 
@@ -322,13 +349,12 @@ public sealed partial class ExternalOscInputService : IExternalTrackingSource, I
     {
         Socket socket = session.Socket;
         byte[] buffer = new byte[MaxDatagramSize];
-        EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
         while (!session.IsStopping)
         {
             int length;
             try
             {
-                length = socket.ReceiveFrom(buffer, ref remote);
+                length = socket.Receive(buffer.AsSpan(), SocketFlags.None);
             }
             catch (SocketException ex) when (!session.IsStopping && ex.SocketErrorCode is SocketError.TimedOut or SocketError.ConnectionReset)
             {
@@ -350,7 +376,7 @@ public sealed partial class ExternalOscInputService : IExternalTrackingSource, I
                 return;
             }
 
-            Ingest(buffer, length);
+            Ingest(buffer.AsSpan(0, length));
         }
     }
 
@@ -389,11 +415,10 @@ public sealed partial class ExternalOscInputService : IExternalTrackingSource, I
         }
     }
 
-    private void Count()
+    private void Count(long now)
     {
         lock (_rateLock)
         {
-            long now = _time.GetTimestamp();
             _lastPacket = now;
             RollWindow(now);
             _windowCount++;
@@ -417,62 +442,52 @@ public sealed partial class ExternalOscInputService : IExternalTrackingSource, I
         }
     }
 
-    private void Dispatch(byte[] buffer, int start, int end, int depth, ref bool any)
+    private void DispatchBundleLocked(ReadOnlySpan<byte> bundle, int depth, long now, Span<char> addressBuffer, ref bool any)
     {
-        ReadOnlySpan<byte> datagram = buffer.AsSpan(start, end - start);
-        if (OscCodec.IsBundle(datagram))
+        if (depth >= MaxBundleDepth)
         {
-            if (depth >= MaxBundleDepth)
-            {
-                return;
-            }
-
-            int pos = start + OscCodec.BundleHeaderSize;
-            while (OscCodec.TryReadBundleElement(buffer.AsSpan(0, end), ref pos, out int elementStart, out int elementEnd))
-            {
-                Dispatch(buffer, elementStart, elementEnd, depth + 1, ref any);
-            }
-
             return;
         }
 
-        int offset = start;
-        if (OscCodec.TryParse(buffer, end, ref offset, out OscMessage? message) && message.Value is float value && float.IsFinite(value))
+        int pos = OscCodec.BundleHeaderSize;
+        while (OscCodec.TryReadBundleElement(bundle, ref pos, out int elementStart, out int elementEnd))
         {
-            any |= Store(message.Address, value);
+            ReadOnlySpan<byte> element = bundle[elementStart..elementEnd];
+            if (OscCodec.IsBundle(element))
+            {
+                DispatchBundleLocked(element, depth + 1, now, addressBuffer, ref any);
+            }
+            else if (OscCodec.TryReadFirstValue(element, addressBuffer, out int addressLength, out OscValue firstValue)
+                && firstValue.Type == OscValueType.Float
+                && float.IsFinite(firstValue.FloatValue)
+                && ExternalOscParameterMap.Resolve(addressBuffer[..addressLength]) is { } target)
+            {
+                StoreLocked(target, firstValue.FloatValue, now);
+                any = true;
+            }
         }
     }
 
-    private bool Store(string address, float value)
+    private void StoreLocked(ExternalOscTarget target, float value, long now)
     {
-        ExternalOscTarget? target = ExternalOscParameterMap.Resolve(address);
-        if (target == null)
+        if (target.Lid is { } lid)
         {
-            return false;
+            StoreLidLocked(lid, lid.Decode(value), now);
         }
 
-        long now = _time.GetTimestamp();
-        lock (_valuesLock)
+        IReadOnlyList<UnifiedExpressions> shapes = target.Shapes;
+        for (int i = 0; i < shapes.Count; i++)
         {
-            if (target.Lid is { } lid)
-            {
-                StoreLidLocked(lid, lid.Decode(value), now);
-            }
-
-            foreach (UnifiedExpressions shape in target.Shapes)
-            {
-                _shapes[(int)shape] = Math.Clamp(value, 0f, 1f);
-                _shapeStamp[(int)shape] = now;
-                _hasShape[(int)shape] = true;
-            }
-
-            if (target.EyeChannel is { } channel)
-            {
-                PutEyeLocked(channel, Math.Clamp(value, -1f, 1f), now);
-            }
+            int index = (int)shapes[i];
+            _shapes[index] = Math.Clamp(value, 0f, 1f);
+            _shapeStamp[index] = now;
+            _hasShape[index] = true;
         }
 
-        return true;
+        if (target.EyeChannel is { } channel)
+        {
+            PutEyeLocked(channel, Math.Clamp(value, -1f, 1f), now);
+        }
     }
 
     private void StoreLidLocked(ExternalOscLid lid, ExternalOscLidValue decoded, long now)

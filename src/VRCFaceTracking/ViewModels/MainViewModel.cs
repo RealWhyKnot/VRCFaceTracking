@@ -3,7 +3,6 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Contracts.Services;
-using VRCFaceTracking.Core.Models;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Services;
 using VRCFaceTracking.Strings;
@@ -40,6 +39,7 @@ internal sealed partial class MainViewModel : ObservableRecipient
     private readonly ExternalTrackerDetector _externalTrackers;
     private readonly DispatcherTimer _liveTimer;
     private int _liveTick;
+    private int _checkingModules;
 
     private static readonly System.Text.CompositeFormat ConnectedFormat = System.Text.CompositeFormat.Parse(Resources.HomeOsc_Connected);
 
@@ -77,7 +77,7 @@ internal sealed partial class MainViewModel : ObservableRecipient
         _mutator = mutator;
         _externalTrackers = externalTrackers;
         Tracking = new HomeTrackingViewModel();
-        Cameras = new CameraStreamsViewModel(libManager.SendCameraControl);
+        Cameras = new CameraStreamsViewModel(libManager.SendCameraControl, pauseWhenBlurred: true, asyncRaw: true);
         _liveTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(LiveIntervalMs) };
         _liveTimer.Tick += (_, _) => OnLiveTick();
         OscTarget.PropertyChanged += (_, _) => RefreshConnection();
@@ -94,9 +94,6 @@ internal sealed partial class MainViewModel : ObservableRecipient
             MessagesInPerSec = Interlocked.Exchange(ref _messagesRecvd, 0);
             MessagesOutPerSec = Interlocked.Exchange(ref _messagesSent, 0);
         };
-        _msgCounterTimer.Start();
-
-        OnNavigatedTo();
     }
 
     public HomeTrackingViewModel Tracking
@@ -118,15 +115,19 @@ internal sealed partial class MainViewModel : ObservableRecipient
             return;
         }
 
+        Interlocked.Exchange(ref _messagesRecvd, 0);
+        Interlocked.Exchange(ref _messagesSent, 0);
         LibManager.SetImageStreamEnabled(enabled: true);
         _liveTick = 0;
         RefreshStatus();
         RefreshCameras();
+        _msgCounterTimer.Start();
         _liveTimer.Start();
     }
 
     public void Stop()
     {
+        _msgCounterTimer.Stop();
         if (!_liveTimer.IsEnabled)
         {
             return;
@@ -171,9 +172,24 @@ internal sealed partial class MainViewModel : ObservableRecipient
 
     public void OnNavigatedTo()
     {
-        IEnumerable<InstallableTrackingModule> installedNewModules = _moduleDataService.GetInstalledModules();
-        int installedLegacyModules = _moduleDataService.GetLegacyModules().Count();
-        NoModulesInstalled = !installedNewModules.Any() && installedLegacyModules == 0;
+        if (Interlocked.CompareExchange(ref _checkingModules, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                bool noModules = !_moduleDataService.GetInstalledModules().Any()
+                    && !_moduleDataService.GetLegacyModules().Any();
+                Dispatcher.UIThread.Post(() => NoModulesInstalled = noModules);
+            }
+            finally
+            {
+                Volatile.Write(ref _checkingModules, 0);
+            }
+        });
     }
 
     private void MessageReceived(int msgCount) => Interlocked.Add(ref _messagesRecvd, msgCount);

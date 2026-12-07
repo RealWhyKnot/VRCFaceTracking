@@ -17,6 +17,7 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
     [ObservableProperty] private string _installButtonText = Strings.Resources.ModuleActionInstall;
     [ObservableProperty] private string _uninstallButtonText = Strings.Resources.ModuleActionUninstall;
     private bool _loading;
+    private bool _suppressFilter;
 
     public ObservableCollection<InstallableTrackingModule> ModuleInfos { get; } = [];
     public ObservableCollection<InstallableTrackingModule> FilteredModuleInfos { get; } = [];
@@ -24,7 +25,13 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
     public ModuleRegistryViewModel(IModuleDataService moduleDataService)
     {
         _moduleDataService = moduleDataService;
-        ModuleInfos.CollectionChanged += (_, _) => ApplyFilter();
+        ModuleInfos.CollectionChanged += (_, _) =>
+        {
+            if (!_suppressFilter)
+            {
+                ApplyFilter();
+            }
+        };
     }
 
     partial void OnSearchQueryChanged(string value) => ApplyFilter();
@@ -44,23 +51,45 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
     private void ApplyFilter()
     {
         string? query = SearchQuery?.Trim();
-        var desired = (string.IsNullOrEmpty(query)
-            ? ModuleInfos
-            : ModuleInfos.Where(m =>
-                (m.ModuleName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                (m.AuthorName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))).ToList();
+        var desired = new List<InstallableTrackingModule>(ModuleInfos.Count);
+        for (int i = 0; i < ModuleInfos.Count; i++)
+        {
+            InstallableTrackingModule module = ModuleInfos[i];
+            if (string.IsNullOrEmpty(query)
+                || (module.ModuleName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (module.AuthorName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+            {
+                desired.Add(module);
+            }
+        }
 
+        var desiredSet = new HashSet<InstallableTrackingModule>(desired);
         for (int i = FilteredModuleInfos.Count - 1; i >= 0; i--)
         {
-            if (!desired.Contains(FilteredModuleInfos[i]))
+            if (!desiredSet.Contains(FilteredModuleInfos[i]))
             {
                 FilteredModuleInfos.RemoveAt(i);
             }
         }
 
+        if (FilteredModuleInfos.Count == 0)
+        {
+            for (int i = 0; i < desired.Count; i++)
+            {
+                FilteredModuleInfos.Add(desired[i]);
+            }
+
+            return;
+        }
+
         for (int i = 0; i < desired.Count; i++)
         {
             InstallableTrackingModule module = desired[i];
+            if (i < FilteredModuleInfos.Count && ReferenceEquals(FilteredModuleInfos[i], module))
+            {
+                continue;
+            }
+
             int current = FilteredModuleInfos.IndexOf(module);
             if (current < 0)
             {
@@ -79,7 +108,9 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
         {
             return;
         }
+
         _loading = true;
+        _suppressFilter = true;
 
         try
         {
@@ -91,17 +122,23 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
                 .OrderByDescending(x => string.Equals(x.AuthorName, "VRCFT Team", StringComparison.Ordinal))
                 .ThenBy(x => x.ModuleName, StringComparer.Ordinal)
                 .ToList();
-            foreach (InstallableTrackingModule? module in remoteModules)
+            var byId = new Dictionary<Guid, InstallableTrackingModule>(remoteModules.Count);
+            foreach (InstallableTrackingModule module in remoteModules)
             {
                 module.InstallationState = InstallState.NotInstalled;
                 ModuleInfos.Add(module);
+                if (module.ModuleId != Guid.Empty)
+                {
+                    byId.TryAdd(module.ModuleId, module);
+                }
             }
 
-            IEnumerable<InstallableTrackingModule> installedModules = _moduleDataService.GetInstalledModules().Concat(_moduleDataService.GetLegacyModules());
-            foreach (InstallableTrackingModule? installedModule in installedModules)
+            List<InstallableTrackingModule> installedModules = await Task.Run(
+                () => _moduleDataService.GetInstalledModules().Concat(_moduleDataService.GetLegacyModules()).ToList(),
+                cancellationToken);
+            foreach (InstallableTrackingModule installedModule in installedModules)
             {
-                InstallableTrackingModule? remoteModule = ModuleInfos.FirstOrDefault(x => x.ModuleId == installedModule.ModuleId);
-                if (remoteModule == null)
+                if (!byId.TryGetValue(installedModule.ModuleId, out InstallableTrackingModule? remoteModule))
                 {
                     installedModule.InstallationState = InstallState.Installed;
                     ModuleInfos.Insert(0, installedModule);
@@ -117,7 +154,9 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
         }
         finally
         {
+            _suppressFilter = false;
             _loading = false;
+            ApplyFilter();
         }
     }
 }

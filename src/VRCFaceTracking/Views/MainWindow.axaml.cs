@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Platform;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Library;
@@ -7,24 +8,25 @@ namespace VRCFaceTracking.Views;
 
 internal sealed partial class MainWindow : Window
 {
+    private static readonly Uri IconUri = new("avares://VRCFaceTracking/Assets/WindowIcon.ico");
+
     private bool _isClosing;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "WindowIcon.ico");
         try
         {
-            if (File.Exists(iconPath))
+            if (AssetLoader.Exists(IconUri))
             {
-                using FileStream stream = File.OpenRead(iconPath);
+                using Stream stream = AssetLoader.Open(IconUri);
                 Icon = new WindowIcon(stream);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            LogWindowIconNotLoaded(App.GetService<ILoggerFactory>().CreateLogger<MainWindow>(), iconPath, e.Message);
+            LogWindowIconNotLoaded(App.GetService<ILoggerFactory>().CreateLogger<MainWindow>(), IconUri.ToString(), e.Message);
         }
 
         Closing += OnClosing;

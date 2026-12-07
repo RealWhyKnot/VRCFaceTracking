@@ -233,7 +233,11 @@ public sealed partial class UnifiedLibManager
         {
             try
             {
-                Thread.Sleep(HeartbeatIntervalMs);
+                if (cancellationToken.WaitHandle.WaitOne(HeartbeatIntervalMs))
+                {
+                    break;
+                }
+
                 long now = Stopwatch.GetTimestamp();
                 double gapMs = (now - lastPoke) * toMs;
                 lastPoke = now;

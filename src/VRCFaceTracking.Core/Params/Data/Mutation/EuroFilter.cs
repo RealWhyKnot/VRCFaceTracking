@@ -1,19 +1,13 @@
 namespace VRCFaceTracking.Core.Params.Data.Mutation;
 
-internal sealed class EuroFilter
+internal struct EuroFilter
 {
-    private readonly Filter _owner;
     private float _rawPrev;
     private float _xPrev;
     private float _dxPrev;
     private bool _initialized;
 
-    public EuroFilter(Filter owner)
-    {
-        _owner = owner;
-    }
-
-    public float Apply(float x, float dt, bool reset = false)
+    public float Apply(float x, float dt, float twoPiDt, float minCutoff, float beta, float alphaDeriv, bool reset = false)
     {
         if (!float.IsFinite(x))
         {
@@ -31,16 +25,21 @@ internal sealed class EuroFilter
 
         float dx = (x - _rawPrev) / dt;
         _rawPrev = x;
-        float edx = LowPass(ref _dxPrev, dx, Alpha(_owner.DerivativeCutoff, dt));
-        float cutoff = _owner.MinCutoff + (_owner.Beta * MathF.Abs(edx));
+        float edx = LowPass(ref _dxPrev, dx, alphaDeriv);
+        float cutoff = minCutoff + (beta * MathF.Abs(edx));
 
-        return LowPass(ref _xPrev, x, Alpha(cutoff, dt));
+        return LowPass(ref _xPrev, x, Alpha(cutoff, twoPiDt));
     }
 
-    private static float Alpha(float cutoff, float dt)
+    internal static float Alpha(float cutoff, float twoPiDt)
     {
-        float tau = 1.0f / (2f * MathF.PI * cutoff);
-        return 1.0f / (1.0f + (tau / dt));
+        if (twoPiDt <= 0f || cutoff <= 0f)
+        {
+            return 0f;
+        }
+
+        float r = twoPiDt * cutoff;
+        return !float.IsFinite(r) ? 1f : r / (1f + r);
     }
 
     private static float LowPass(ref float hatXPrev, float x, float alpha)

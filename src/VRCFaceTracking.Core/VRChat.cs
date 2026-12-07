@@ -220,5 +220,18 @@ public static class VRChat
         return wasOscForced;
     }
 
-    public static bool IsVrChatRunning() => Process.GetProcesses().Any(x => x.ProcessName is "VRChat.exe" or "VRChat");
+    public static bool IsVrChatRunning() =>
+        HasRunningProcess("VRChat") || (!OperatingSystem.IsWindows() && HasRunningProcess("VRChat.exe"));
+
+    private static bool HasRunningProcess(string processName)
+    {
+        Process[] processes = Process.GetProcessesByName(processName);
+        bool running = processes.Length > 0;
+        for (int i = 0; i < processes.Length; i++)
+        {
+            processes[i].Dispose();
+        }
+
+        return running;
+    }
 }

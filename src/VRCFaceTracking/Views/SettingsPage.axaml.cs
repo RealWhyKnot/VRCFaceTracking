@@ -32,10 +32,21 @@ internal sealed partial class SettingsPage : UserControl, INotifyNavigated
 
     public void OnNavigatedTo()
     {
-        _statusTimer.Start();
+        if (!_statusTimer.IsEnabled)
+        {
+            _statusTimer.Start();
+        }
+
         SyncThemeCombo();
         ViewModel.ReloadOscFields();
         ViewModel.RefreshOpenVrState();
+        ViewModel.EnsureContributorsLoaded();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _statusTimer.Stop();
     }
 
     private void Field_KeyDown(object? sender, KeyEventArgs e)

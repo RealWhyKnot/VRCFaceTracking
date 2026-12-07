@@ -10,7 +10,7 @@ public class BaseParam<T> : Parameter where T : struct
     private const string DefaultPrefix = "/avatar/parameters/";
     protected const string CurrentVersionPrefix = "v2/";
 
-    private readonly Func<UnifiedTrackingData, T> _getValueFunc;
+    private readonly Func<UnifiedTrackingData, T>? _getValueFunc;
 
     private readonly string _paramName;
     private readonly bool _sendOnLoad;
@@ -78,6 +78,13 @@ public class BaseParam<T> : Parameter where T : struct
         _sendOnLoad = sendOnLoad;
     }
 
+    internal BaseParam(string name, bool sendOnLoad = false)
+    {
+        _paramName = name;
+        OscMessage = new OscMessage(DefaultPrefix + name, typeof(T));
+        _sendOnLoad = sendOnLoad;
+    }
+
     public override Parameter[] ResetParam(IReadOnlyList<IParameterDefinition> newParams)
     {
         if (ParameterSenderService.AllParametersRelevantStatic)
@@ -88,9 +95,7 @@ public class BaseParam<T> : Parameter where T : struct
             return [this];
         }
 
-        IParameterDefinition? compatibleParam = newParams.FirstOrDefault(param =>
-            param.Type == typeof(T)
-            && ParamAddressMatcher.Matches(param.Address, _paramName));
+        IParameterDefinition? compatibleParam = ParameterDefinitionIndex.For(newParams).FindExact(typeof(T), _paramName);
 
         if (compatibleParam != null)
         {
@@ -110,7 +115,13 @@ public class BaseParam<T> : Parameter where T : struct
 
     public override bool Deprecated => !_paramName.StartsWith(CurrentVersionPrefix, StringComparison.Ordinal);
 
-    protected virtual void Process(object? sender, TrackingDataEventArgs e) => ParamValue = _getValueFunc.Invoke(e.Data);
+    protected virtual void Process(object? sender, TrackingDataEventArgs e)
+    {
+        if (_getValueFunc is not null)
+        {
+            ParamValue = _getValueFunc.Invoke(e.Data);
+        }
+    }
 
     protected override void Dispose(bool disposing)
     {

@@ -4,11 +4,9 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VRCFaceTracking.Core.Library;
-using VRCFaceTracking.Core.Sandboxing.Ipc;
 using VRCFaceTracking.Core.Types;
 using VRCFaceTracking.Helpers;
 using VRCFaceTracking.Strings;
@@ -33,14 +31,22 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
     private readonly TimeProvider _time;
     private readonly Func<Guid, CameraControlCommand, bool> _send;
     private readonly Decoding _decoding;
+    private readonly bool _pauseWhenBlurred;
+    private readonly bool _asyncRaw;
     private readonly Lock _gate = new();
     private readonly Action _decodeLoop;
     private readonly Action _deliver;
     private byte[] _scratch = [];
+    private byte[] _workerScratch = [];
+    private byte[] _readyRawScratch = [];
+    private int _readyRawWidth;
+    private int _readyRawHeight;
+    private bool _hasReadyRaw;
     private WriteableBitmap? _front;
     private WriteableBitmap? _back;
     private Bitmap? _decoded;
     private CameraStreamSnapshot? _pending;
+    private CameraStreamSnapshot? _deferredSnapshot;
     private Bitmap? _ready;
     private bool _hasReady;
     private bool _decodeRunning;
@@ -73,13 +79,21 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasControls))]
     private CameraControlCapabilities _capabilities;
 
-    public CameraStreamViewModel(CameraStreamSnapshot first, Func<Guid, CameraControlCommand, bool> send, TimeProvider time, Decoding? decoding = null)
+    public CameraStreamViewModel(
+        CameraStreamSnapshot first,
+        Func<Guid, CameraControlCommand, bool> send,
+        TimeProvider time,
+        Decoding? decoding = null,
+        bool pauseWhenBlurred = false,
+        bool asyncRaw = false)
     {
         ModuleId = first.ModuleId;
         StreamId = first.StreamId;
         _send = send;
         _time = time;
         _decoding = decoding ?? Decoding.Default;
+        _pauseWhenBlurred = pauseWhenBlurred;
+        _asyncRaw = asyncRaw;
         _decodeLoop = DecodeLoop;
         _deliver = Deliver;
         _title = TitleFor(first);
@@ -106,9 +120,19 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
 
     public bool CanRecalibrate => Capabilities.HasFlag(CameraControlCapabilities.Recalibrate);
 
-    public static string KeyOf(Guid moduleId, string streamId) => string.Concat(moduleId.ToString("N"), "/", streamId);
-
     public bool Matches(CameraStreamSnapshot snapshot) => snapshot.ModuleId == ModuleId && string.Equals(snapshot.StreamId, StreamId, StringComparison.Ordinal);
+
+    partial void OnIsBlurredChanged(bool value)
+    {
+        if (!value && _deferredSnapshot is { } deferred)
+        {
+            _deferredSnapshot = null;
+            if (!_frozen || Source == null)
+            {
+                DecodeOrDraw(deferred);
+            }
+        }
+    }
 
     public bool Update(CameraStreamSnapshot snapshot, bool frozen)
     {
@@ -128,6 +152,7 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
 
     public void Clear()
     {
+        _deferredSnapshot = null;
         Release();
         _lastFrameStamp = 0;
         _windowStamp = 0;
@@ -184,7 +209,19 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
             return;
         }
 
-        if (snapshot.Format == CameraPixelFormat.Jpeg)
+        if (_pauseWhenBlurred && IsBlurred && Source != null)
+        {
+            _deferredSnapshot = snapshot;
+            return;
+        }
+
+        _deferredSnapshot = null;
+        DecodeOrDraw(snapshot);
+    }
+
+    private void DecodeOrDraw(CameraStreamSnapshot snapshot)
+    {
+        if (snapshot.Format == CameraPixelFormat.Jpeg || (_asyncRaw && Source != null))
         {
             QueueDecode(snapshot);
             return;
@@ -235,13 +272,6 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
         Invalidate();
         int width = snapshot.Width;
         int height = snapshot.Height;
-        var size = new PixelSize(width, height);
-        if (_back != null && _back.PixelSize != size)
-        {
-            _back.Dispose();
-            _back = null;
-        }
-
         int bytes = width * height * CameraPixels.BytesPerPixel;
         if (_scratch.Length < bytes)
         {
@@ -249,13 +279,25 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
         }
 
         CameraPixels.ToBgra(snapshot.Format, snapshot.Data.Span, width * height, _scratch);
+        CommitRaw(width, height, _scratch);
+    }
+
+    private void CommitRaw(int width, int height, byte[] pixels)
+    {
+        var size = new PixelSize(width, height);
+        if (_back != null && _back.PixelSize != size)
+        {
+            _back.Dispose();
+            _back = null;
+        }
+
         WriteableBitmap target = _back ?? new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
         using (ILockedFramebuffer buffer = target.Lock())
         {
             int rowBytes = width * CameraPixels.BytesPerPixel;
             for (int row = 0; row < height; row++)
             {
-                Marshal.Copy(_scratch, row * rowBytes, buffer.Address + (row * buffer.RowBytes), rowBytes);
+                Marshal.Copy(pixels, row * rowBytes, buffer.Address + (row * buffer.RowBytes), rowBytes);
             }
         }
 
@@ -273,168 +315,6 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
         decoded?.Dispose();
     }
 
-    private void QueueDecode(CameraStreamSnapshot snapshot)
-    {
-        lock (_gate)
-        {
-            _pending = snapshot;
-            _pendingGeneration = _generation;
-            if (_decodeRunning)
-            {
-                return;
-            }
-
-            _decodeRunning = true;
-        }
-
-        _decoding.Run(_decodeLoop);
-    }
-
-    private void DecodeLoop()
-    {
-        bool finished = false;
-        try
-        {
-            DecodePending();
-            finished = true;
-        }
-        finally
-        {
-            if (!finished)
-            {
-                RecoverDecode();
-            }
-        }
-    }
-
-    private void RecoverDecode()
-    {
-        lock (_gate)
-        {
-            if (_pending == null)
-            {
-                _decodeRunning = false;
-                return;
-            }
-        }
-
-        _decoding.Run(_decodeLoop);
-    }
-
-    private void DecodePending()
-    {
-        while (true)
-        {
-            CameraStreamSnapshot snapshot;
-            int generation;
-            lock (_gate)
-            {
-                if (_pending == null)
-                {
-                    _decodeRunning = false;
-                    return;
-                }
-
-                snapshot = _pending;
-                generation = _pendingGeneration;
-                _pending = null;
-            }
-
-            Bitmap? decoded = JpegHeader.Fits(snapshot.Data.Span, ImageFrameV2Packet.MaxDimension)
-                ? Checked(_decoding.Decode(snapshot.Data))
-                : null;
-            Bitmap? dropped;
-            bool post = false;
-            lock (_gate)
-            {
-                if (generation != _generation)
-                {
-                    dropped = decoded;
-                }
-                else
-                {
-                    dropped = _ready;
-                    _ready = decoded;
-                    _hasReady = true;
-                    _readyGeneration = generation;
-                    post = !_deliveryPosted;
-                    _deliveryPosted = true;
-                }
-            }
-
-            dropped?.Dispose();
-            if (post)
-            {
-                _decoding.Post(_deliver);
-            }
-        }
-    }
-
-    private static Bitmap? Checked(Bitmap? decoded)
-    {
-        if (decoded == null)
-        {
-            return null;
-        }
-
-        PixelSize size = decoded.PixelSize;
-        if (size.Width >= 1 && size.Width <= ImageFrameV2Packet.MaxDimension && size.Height >= 1 && size.Height <= ImageFrameV2Packet.MaxDimension)
-        {
-            return decoded;
-        }
-
-        decoded.Dispose();
-        return null;
-    }
-
-    private void Deliver()
-    {
-        Bitmap? decoded;
-        bool current;
-        lock (_gate)
-        {
-            _deliveryPosted = false;
-            if (!_hasReady)
-            {
-                return;
-            }
-
-            decoded = _ready;
-            current = _readyGeneration == _generation;
-            _ready = null;
-            _hasReady = false;
-        }
-
-        if (!current || (_frozen && Source != null))
-        {
-            decoded?.Dispose();
-            return;
-        }
-
-        if (decoded == null)
-        {
-            DropSource();
-            SetDetail(_frozen);
-            return;
-        }
-
-        PixelSize size = decoded.PixelSize;
-        _width = size.Width;
-        _height = size.Height;
-        FrameWidth = WidthFor(size.Width, size.Height);
-        Bitmap? previous = _decoded;
-        WriteableBitmap? front = _front;
-        WriteableBitmap? back = _back;
-        _decoded = decoded;
-        _front = null;
-        _back = null;
-        SetSource(decoded);
-        previous?.Dispose();
-        front?.Dispose();
-        back?.Dispose();
-        SetDetail(_frozen);
-    }
-
     private void Invalidate()
     {
         Bitmap? ready;
@@ -445,6 +325,7 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
             ready = _ready;
             _ready = null;
             _hasReady = false;
+            _hasReadyRaw = false;
         }
 
         ready?.Dispose();
@@ -489,44 +370,4 @@ internal sealed partial class CameraStreamViewModel : ObservableObject
 
     [RelayCommand]
     private void Recalibrate() => _send(ModuleId, new CameraControlCommand(StreamId, CameraControlKind.Recalibrate));
-
-    internal sealed class Decoding
-    {
-        public static readonly Decoding Default = new(
-            work => ThreadPool.QueueUserWorkItem(static run => run(), work, preferLocal: false),
-            work => Dispatcher.UIThread.Post(work),
-            DecodeJpeg);
-
-        public Decoding(Action<Action> run, Action<Action> post, Func<ReadOnlyMemory<byte>, Bitmap?> decode)
-        {
-            Run = run;
-            Post = post;
-            Decode = decode;
-        }
-
-        public Action<Action> Run { get; }
-
-        public Action<Action> Post { get; }
-
-        public Func<ReadOnlyMemory<byte>, Bitmap?> Decode { get; }
-
-        public static Bitmap? DecodeJpeg(ReadOnlyMemory<byte> data)
-        {
-            try
-            {
-                using MemoryStream stream = MemoryMarshal.TryGetArray(data, out ArraySegment<byte> segment)
-                    ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
-                    : new MemoryStream(data.ToArray(), writable: false);
-                return new Bitmap(stream);
-            }
-            catch (OutOfMemoryException)
-            {
-                return null;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                return null;
-            }
-        }
-    }
 }

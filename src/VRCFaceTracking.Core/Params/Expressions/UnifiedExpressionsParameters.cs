@@ -1,5 +1,6 @@
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Library;
+using VRCFaceTracking.Core.Osc.DataTypes;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Params.DataTypes;
 using VRCFaceTracking.Core.Params.Expressions.Legacy.Eye;
@@ -9,12 +10,52 @@ namespace VRCFaceTracking.Core.Params.Expressions;
 
 public static class UnifiedExpressionsParameters
 {
-    private static (string paramName, Parameter paramLiteral)[] IsEyeParameter(IReadOnlyList<IParameterDefinition> param)
-    {
-        IEnumerable<(string paramName, Parameter paramLiteral)> allParams = TrackingOutput.ExpressionParameters.Concat(EyeTrackingParams.ParameterList).ToList()
-            .SelectMany(p => p.GetParamNames());
+    private static readonly Lazy<HashSet<string>> CachedEyeParameterNames = new(BuildEyeParameterNames);
 
-        return [.. allParams.Where(p => param.Any(p2 => p2.Address.EndsWith(p.paramName, StringComparison.Ordinal)))];
+    private static HashSet<string> BuildEyeParameterNames()
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Parameter parameter in TrackingOutput.ExpressionParameters.Concat(EyeTrackingParams.ParameterList))
+        {
+            foreach ((string paramName, _) in parameter.GetParamNames())
+            {
+                names.Add(paramName);
+                if (paramName.EndsWith("Negative", StringComparison.Ordinal))
+                {
+                    names.Add(paramName[..^"Negative".Length]);
+                }
+            }
+        }
+
+        return names;
+    }
+
+    private static bool HasAnyEyeParameter(IReadOnlyList<IParameterDefinition> definitions, bool checkOpenness)
+    {
+        HashSet<string> names = CachedEyeParameterNames.Value;
+        for (int i = 0; i < definitions.Count; i++)
+        {
+            IParameterDefinition def = definitions[i];
+            if (!def.Name.Contains("Eye", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            bool nameMatches = checkOpenness
+                ? def.Name.Contains("Open", StringComparison.Ordinal) || def.Name.Contains("Lid", StringComparison.Ordinal)
+                : def.Name.Contains('X', StringComparison.Ordinal) || def.Name.Contains('Y', StringComparison.Ordinal);
+            if (!nameMatches)
+            {
+                continue;
+            }
+
+            if (ParameterDefinitionIndex.MatchesAnyName(def.Address, names))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static readonly Parameter[] UnifiedCombinedShapes =
@@ -34,23 +75,14 @@ public static class UnifiedExpressionsParameters
                         exp.Eye.Left.Gaze.ToYaw(),
                         exp.Eye.Right.Gaze.ToPitch(),
                         exp.Eye.Right.Gaze.ToYaw()),
-            param =>
-                IsEyeParameter(
-                [.. param.Where(p =>
-                    p.Name.Contains("Eye",StringComparison.Ordinal) &&
-                    (p.Name.Contains('X',StringComparison.Ordinal) || p.Name.Contains('Y',StringComparison.Ordinal)))])
-                    .Length == 0,
+            param => !HasAnyEyeParameter(param, checkOpenness: false),
             "/tracking/eye/LeftRightPitchYaw"
         ),
 
 
         new NativeParameter<float>(
             exp => 1 - exp.Eye.Combined().Openness,
-            param => IsEyeParameter(
-                    [.. param.Where(p =>
-                        p.Name.Contains("Eye",StringComparison.Ordinal) &&
-                (p.Name.Contains("Open",StringComparison.Ordinal) || p.Name.Contains("Lid",StringComparison.Ordinal)))])
-                .Length == 0,
+            param => !HasAnyEyeParameter(param, checkOpenness: true),
             "/tracking/eye/EyesClosedAmount"
         ),
         
@@ -295,5 +327,5 @@ public static class UnifiedExpressionsParameters
         Enum.GetValues<UnifiedSimpleExpressions>().Select(simple =>
            new EParam("v2/" + simple.ToString(), exp => GetSimpleShape(exp, simple), 0.0f));
 
-    private static float GetSimpleShape(UnifiedTrackingData data, UnifiedSimpleExpressions expression) => UnifiedSimplifier.ExpressionMap[expression].Invoke(data);
+    private static float GetSimpleShape(UnifiedTrackingData data, UnifiedSimpleExpressions expression) => UnifiedSimplifier.Evaluate(expression, data);
 }

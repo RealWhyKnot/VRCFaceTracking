@@ -135,7 +135,8 @@ internal sealed partial class App : Application
         if (StartServices)
         {
             CancellationToken stopping = GetService<IHostApplicationLifetime>().ApplicationStopping;
-            _ = LaunchAsync(stopping).ContinueWith(RethrowOnUiThread, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            _ = Task.Run(() => LaunchAsync(stopping), CancellationToken.None)
+                .ContinueWith(RethrowOnUiThread, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
 
         base.OnFrameworkInitializationCompleted();
@@ -147,14 +148,18 @@ internal sealed partial class App : Application
     private async Task LaunchAsync(CancellationToken cancellationToken)
     {
         ILocalSettingsService settings = GetService<ILocalSettingsService>();
-        await settings.LoadAsync(LoggingSettings, cancellationToken);
-        await settings.LoadAsync(GetService<UpdateSettings>(), cancellationToken);
+        await settings.LoadAsync(LoggingSettings, cancellationToken).ConfigureAwait(false);
+        await settings.LoadAsync(GetService<UpdateSettings>(), cancellationToken).ConfigureAwait(false);
         DeveloperSettings developer = GetService<DeveloperSettings>();
-        developer.Enabled = await settings.ReadSettingAsync(DeveloperSettings.SettingKey, developer.Enabled, forceLocal: false, cancellationToken);
-        developer.PropertyChanged += (_, _) =>
-            _ = settings.SaveSettingAsync(DeveloperSettings.SettingKey, developer.Enabled, forceLocal: false, CancellationToken.None);
+        bool developerEnabled = await settings.ReadSettingAsync(DeveloperSettings.SettingKey, developer.Enabled, forceLocal: false, cancellationToken).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            developer.Enabled = developerEnabled;
+            developer.PropertyChanged += (_, _) =>
+                _ = settings.SaveSettingAsync(DeveloperSettings.SettingKey, developer.Enabled, forceLocal: false, CancellationToken.None);
+        });
 
-        string? savedTheme = await settings.ReadSettingAsync<string?>(ViewModels.SettingsViewModel.ThemeSettingKey, defaultValue: null, forceLocal: false, cancellationToken);
+        string? savedTheme = await settings.ReadSettingAsync<string?>(ViewModels.SettingsViewModel.ThemeSettingKey, defaultValue: null, forceLocal: false, cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrEmpty(savedTheme))
         {
             Dispatcher.UIThread.Post(() => RequestedThemeVariant = savedTheme switch
@@ -173,11 +178,11 @@ internal sealed partial class App : Application
         Core.Utils.KillAllProcessesOfName("VRCFaceTracking.ModuleProcess");
 
         OpenVRService openVr = GetService<OpenVRService>();
-        await settings.LoadAsync(openVr, cancellationToken);
+        await settings.LoadAsync(openVr, cancellationToken).ConfigureAwait(false);
         openVr.QuitRequested += (_, _) => Dispatcher.UIThread.Post(() => _ = MainWindow?.CloseAfterTeardownAsync(CancellationToken.None));
 
-        await GetService<IActivationService>().ActivateAsync(cancellationToken);
-        await AppHost!.StartAsync(cancellationToken);
+        await GetService<IActivationService>().ActivateAsync(cancellationToken).ConfigureAwait(false);
+        await AppHost!.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task StopHostAsync(CancellationToken cancellationToken)

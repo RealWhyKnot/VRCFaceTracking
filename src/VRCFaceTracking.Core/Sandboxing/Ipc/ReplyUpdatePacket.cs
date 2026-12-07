@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using VRCFaceTracking.Core.Library;
 using VRCFaceTracking.Core.Params.Data;
@@ -31,11 +33,18 @@ public sealed class ReplyUpdatePacket : IpcPacket
     public const int PayloadSize = (ScalarCount + ExpressionCount) * sizeof(float);
 
     private const int WirePayloadOffset = 12;
-
-    private readonly byte[]? _payload;
-    private byte[]? _wire;
-
     private const int StampCount = 2;
+    public const int WireSize = WirePayloadOffset + PayloadSize + (StampCount * sizeof(long));
+
+    private const byte StateEmpty = 0;
+    private const byte StateCaptured = 1;
+    private const byte StateDecodedExternal = 2;
+    private const byte StateDecodedOwned = 3;
+    private const byte StateDecodedOwnedEmpty = 4;
+
+    private byte[]? _buffer;
+    private byte _state;
+
     public long SampleTicks { get; set; }
     public long ReplySentTicks { get; set; }
 
@@ -45,9 +54,10 @@ public sealed class ReplyUpdatePacket : IpcPacket
     {
     }
 
-    private ReplyUpdatePacket(byte[] payload, long sampleTicks)
+    private ReplyUpdatePacket(byte[] wire, long sampleTicks)
     {
-        _payload = payload;
+        _buffer = wire;
+        _state = StateCaptured;
         SampleTicks = sampleTicks;
     }
 
@@ -55,22 +65,47 @@ public sealed class ReplyUpdatePacket : IpcPacket
 
     public static ReplyUpdatePacket Capture(UnifiedTrackingData source, long sampleTicks)
     {
-        byte[] payload = new byte[PayloadSize];
-        WritePayload(source, payload);
-        return new ReplyUpdatePacket(payload, sampleTicks);
+        byte[] wire = AllocateWireHeader(sampleTicks);
+        WritePayload(source, wire.AsSpan(WirePayloadOffset, PayloadSize));
+        return new ReplyUpdatePacket(wire, sampleTicks);
+    }
+
+    public static void CopyToScratch(UnifiedTrackingData source, byte[] scratch) =>
+        WritePayload(source, scratch.AsSpan(0, PayloadSize));
+
+    public static ReplyUpdatePacket? CreateIfChanged(byte[] scratch, long sampleTicks, ReplyUpdatePacket? previous)
+    {
+        ReadOnlySpan<byte> payload = scratch.AsSpan(0, PayloadSize);
+        if (previous is { _state: StateCaptured, _buffer: { } prevWire }
+            && payload.SequenceEqual(prevWire.AsSpan(WirePayloadOffset, PayloadSize)))
+        {
+            return null;
+        }
+
+        byte[] wire = AllocateWireHeader(sampleTicks);
+        payload.CopyTo(wire.AsSpan(WirePayloadOffset, PayloadSize));
+        return new ReplyUpdatePacket(wire, sampleTicks);
     }
 
     public static ReplyUpdatePacket? CaptureIfChanged(UnifiedTrackingData source, long sampleTicks, byte[] scratch, ReplyUpdatePacket? previous)
     {
-        WritePayload(source, scratch);
-        return previous?._payload != null && scratch.AsSpan(0, PayloadSize).SequenceEqual(previous._payload)
-            ? null
-            : new ReplyUpdatePacket(scratch.AsSpan(0, PayloadSize).ToArray(), sampleTicks);
+        CopyToScratch(source, scratch);
+        return CreateIfChanged(scratch, sampleTicks, previous);
     }
 
-    private static void WritePayload(UnifiedTrackingData source, byte[] destination)
+    private static byte[] AllocateWireHeader(long sampleTicks)
     {
-        Span<float> values = MemoryMarshal.Cast<byte, float>(destination.AsSpan(0, PayloadSize));
+        byte[] wire = new byte[WireSize];
+        HandshakeMagic.CopyTo(wire.AsSpan());
+        BinaryPrimitives.WriteUInt32LittleEndian(wire.AsSpan(4), (uint)PacketType.ReplyUpdate);
+        BinaryPrimitives.WriteInt32LittleEndian(wire.AsSpan(8), PayloadSize);
+        BinaryPrimitives.WriteInt64LittleEndian(wire.AsSpan(WirePayloadOffset + PayloadSize), sampleTicks);
+        return wire;
+    }
+
+    private static void WritePayload(UnifiedTrackingData source, Span<byte> destination)
+    {
+        Span<float> values = MemoryMarshal.Cast<byte, float>(destination);
         values[MaxDilation] = source.Eye._maxDilation;
         values[MinDilation] = source.Eye._minDilation;
         values[LeftGazeX] = source.Eye.Left.Gaze.x;
@@ -95,43 +130,98 @@ public sealed class ReplyUpdatePacket : IpcPacket
 
     public override byte[] GetBytes()
     {
-        if (_payload == null)
+        if (_state != StateCaptured || _buffer == null)
         {
             throw new InvalidOperationException("No tracking data was captured into this packet");
         }
 
-        byte[] bytes = new byte[PacketMagicSize + PacketTypeSize + sizeof(int) + _payload.Length + (StampCount * sizeof(long))];
-        Buffer.BlockCopy(HandshakeMagic, 0, bytes, 0, PacketMagicSize);
-        BitConverter.TryWriteBytes(bytes.AsSpan(4), (uint)GetPacketType());
-        BitConverter.TryWriteBytes(bytes.AsSpan(8), _payload.Length);
-        Buffer.BlockCopy(_payload, 0, bytes, WirePayloadOffset, _payload.Length);
+        UpdateStamps(_buffer);
+        return _buffer;
+    }
 
-        Span<byte> stamps = bytes.AsSpan(WirePayloadOffset + _payload.Length);
-        BitConverter.TryWriteBytes(stamps, SampleTicks);
-        BitConverter.TryWriteBytes(stamps[8..], System.Diagnostics.Stopwatch.GetTimestamp());
-        return bytes;
+    public int WriteBytes(Span<byte> destination)
+    {
+        if (_state != StateCaptured || _buffer == null)
+        {
+            throw new InvalidOperationException("No tracking data was captured into this packet");
+        }
+
+        if (destination.Length < WireSize)
+        {
+            throw new ArgumentException($"Destination must be at least {WireSize} bytes.", nameof(destination));
+        }
+
+        UpdateStamps(_buffer);
+        _buffer.AsSpan(0, WireSize).CopyTo(destination);
+        return WireSize;
+    }
+
+    private void UpdateStamps(byte[] wire)
+    {
+        Span<byte> stamps = wire.AsSpan(WirePayloadOffset + PayloadSize);
+        BinaryPrimitives.WriteInt64LittleEndian(stamps, SampleTicks);
+        BinaryPrimitives.WriteInt64LittleEndian(stamps[8..], Stopwatch.GetTimestamp());
     }
 
     public override void Decode(in byte[] data)
     {
-        _wire = null;
+        SampleTicks = 0;
+        ReplySentTicks = 0;
+        _buffer = null;
+        _state = StateEmpty;
         if (data.Length < WirePayloadOffset)
         {
             return;
         }
 
-        int structSize = BitConverter.ToInt32(data, 8);
+        int structSize = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(8));
         if (structSize != PayloadSize || data.Length < WirePayloadOffset + structSize)
         {
             return;
         }
 
-        _wire = data;
-        int stampsOffset = WirePayloadOffset + structSize;
+        _buffer = data;
+        _state = StateDecodedExternal;
+        ReadStamps(data, WirePayloadOffset + structSize);
+    }
+
+    public void Decode(ReadOnlySpan<byte> data) => _ = TryDecode(data);
+
+    internal bool TryDecode(ReadOnlySpan<byte> data)
+    {
+        SampleTicks = 0;
+        ReplySentTicks = 0;
+        bool hasOwned = _state is StateDecodedOwned or StateDecodedOwnedEmpty && _buffer != null;
+        _state = hasOwned ? StateDecodedOwnedEmpty : StateEmpty;
+        if (!hasOwned)
+        {
+            _buffer = null;
+        }
+
+        if (data.Length < WirePayloadOffset)
+        {
+            return false;
+        }
+
+        int structSize = BinaryPrimitives.ReadInt32LittleEndian(data[8..]);
+        if (structSize != PayloadSize || data.Length < WirePayloadOffset + structSize)
+        {
+            return false;
+        }
+
+        byte[] destination = hasOwned ? _buffer! : (_buffer = new byte[WirePayloadOffset + PayloadSize]);
+        data.Slice(WirePayloadOffset, PayloadSize).CopyTo(destination.AsSpan(WirePayloadOffset));
+        _state = StateDecodedOwned;
+        ReadStamps(data, WirePayloadOffset + structSize);
+        return true;
+    }
+
+    private void ReadStamps(ReadOnlySpan<byte> data, int stampsOffset)
+    {
         if (data.Length >= stampsOffset + (StampCount * sizeof(long)))
         {
-            SampleTicks = BitConverter.ToInt64(data, stampsOffset);
-            ReplySentTicks = BitConverter.ToInt64(data, stampsOffset + 8);
+            SampleTicks = BinaryPrimitives.ReadInt64LittleEndian(data[stampsOffset..]);
+            ReplySentTicks = BinaryPrimitives.ReadInt64LittleEndian(data[(stampsOffset + 8)..]);
         }
         else
         {
@@ -140,9 +230,9 @@ public sealed class ReplyUpdatePacket : IpcPacket
     }
 
     private ReadOnlySpan<float> Values =>
-        _wire != null ? MemoryMarshal.Cast<byte, float>(_wire.AsSpan(WirePayloadOffset, PayloadSize))
-        : _payload != null ? MemoryMarshal.Cast<byte, float>(_payload.AsSpan(0, PayloadSize))
-        : ReadOnlySpan<float>.Empty;
+        _state is StateCaptured or StateDecodedExternal or StateDecodedOwned && _buffer != null
+            ? MemoryMarshal.Cast<byte, float>(_buffer.AsSpan(WirePayloadOffset, PayloadSize))
+            : ReadOnlySpan<float>.Empty;
 
     internal static bool IsValid(float value)
     {

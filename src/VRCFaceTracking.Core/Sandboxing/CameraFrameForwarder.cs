@@ -13,7 +13,8 @@ public sealed partial class CameraFrameForwarder
 
     private readonly ICameraStreamProvider _provider;
     private readonly CameraControlCapabilities _capabilities;
-    private readonly Action<IpcPacket> _enqueue;
+    private readonly Action<IpcPacket>? _enqueue;
+    private readonly Action<string, IpcPacket>? _enqueueKeyed;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Dictionary<string, long> _lastSent = new(StringComparer.Ordinal);
@@ -25,6 +26,15 @@ public sealed partial class CameraFrameForwarder
         _provider = provider;
         _capabilities = capabilities;
         _enqueue = enqueue;
+        _time = time ?? TimeProvider.System;
+        _logger = logger ?? NullLogger.Instance;
+    }
+
+    public CameraFrameForwarder(ICameraStreamProvider provider, CameraControlCapabilities capabilities, Action<string, IpcPacket> enqueue, TimeProvider? time = null, ILogger? logger = null)
+    {
+        _provider = provider;
+        _capabilities = capabilities;
+        _enqueueKeyed = enqueue;
         _time = time ?? TimeProvider.System;
         _logger = logger ?? NullLogger.Instance;
     }
@@ -106,19 +116,29 @@ public sealed partial class CameraFrameForwarder
         }
 
         int interval = IntervalFor(frame.StreamId, descriptors);
-        if (_lastSent.TryGetValue(frame.StreamId, out long last) && _time.GetElapsedTime(last, now).TotalMilliseconds < interval)
+        bool known = _lastSent.TryGetValue(frame.StreamId, out long last);
+        if (known && _time.GetElapsedTime(last, now).TotalMilliseconds < interval)
         {
             return false;
         }
 
-        if (!_lastSent.ContainsKey(frame.StreamId) && _lastSent.Count >= CameraStreamRegistry.MaxStreams && !EvictInactive(frames, descriptors, now))
+        if (!known && _lastSent.Count >= CameraStreamRegistry.MaxStreams && !EvictInactive(frames, descriptors, now))
         {
             return false;
         }
 
         _lastSent[frame.StreamId] = now;
-        var packet = new ImageFrameV2Packet(frame.StreamId, frame.Label ?? string.Empty, frame.Role, frame.Format, frame.Width, frame.Height, _capabilities, frame.Data);
-        _enqueue(new EncodedIpcPacket(IpcPacket.PacketType.DebugStreamFrameV2, packet.GetBytes()));
+        byte[] encoded = ImageFrameV2Packet.Encode(frame.StreamId, frame.Label ?? string.Empty, frame.Role, frame.Format, frame.Width, frame.Height, _capabilities, frame.Data);
+        var packet = new EncodedIpcPacket(IpcPacket.PacketType.DebugStreamFrameV2, encoded);
+        if (_enqueueKeyed != null)
+        {
+            _enqueueKeyed(frame.StreamId, packet);
+        }
+        else
+        {
+            _enqueue!(packet);
+        }
+
         return true;
     }
 

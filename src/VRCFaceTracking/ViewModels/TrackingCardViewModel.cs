@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Params.Data.Mutation;
 using VRCFaceTracking.Helpers;
 using VRCFaceTracking.Strings;
@@ -22,6 +23,17 @@ internal sealed class TrackingCardViewModel : ObservableObject
     private static readonly PropertyChangedEventArgs NoteTextArgs = new(nameof(NoteText));
     private static readonly PropertyChangedEventArgs HasNoteArgs = new(nameof(HasNote));
     private static readonly PropertyChangedEventArgs ShowDescriptionArgs = new(nameof(ShowDescription));
+
+    private int _cachedLearningPercent = -1;
+    private string? _cachedLearningText;
+    private int _cachedChangedCount = -1;
+    private string? _cachedChangedText;
+    private (int On, int Total) _cachedCountKey = (-1, -1);
+    private string? _cachedCountText;
+    private AvatarGapReport? _cachedGapReport;
+    private string? _cachedGapNote;
+    private (CalibrationStatus Status, bool CalibrateEyes)? _cachedCalibrationNoteKey;
+    private string? _cachedCalibrationNote;
 
     public TrackingCardViewModel(MutatorViewModel page, TrackingCard card, IReadOnlyList<TrackingMutation> units)
     {
@@ -224,12 +236,34 @@ internal sealed class TrackingCardViewModel : ObservableObject
         }
     }
 
-    private string? ComputeNoteText() =>
-        Card == TrackingCard.FillIns
-            ? AvatarGapText.Describe(Page.GapReport)
-            : Card == TrackingCard.Calibration && FindCalibration() is { } calibration
-                ? CalibrationHealthText.Describe(calibration.Status, calibration.CalibrateEyes)
-                : null;
+    private string? ComputeNoteText()
+    {
+        if (Card == TrackingCard.FillIns)
+        {
+            AvatarGapReport? report = Page.GapReport;
+            if (!ReferenceEquals(report, _cachedGapReport))
+            {
+                _cachedGapReport = report;
+                _cachedGapNote = AvatarGapText.Describe(report);
+            }
+
+            return _cachedGapNote;
+        }
+
+        if (Card == TrackingCard.Calibration && FindCalibration() is { } calibration)
+        {
+            (CalibrationStatus Status, bool CalibrateEyes) key = (calibration.Status, calibration.CalibrateEyes);
+            if (_cachedCalibrationNoteKey != key)
+            {
+                _cachedCalibrationNoteKey = key;
+                _cachedCalibrationNote = CalibrationHealthText.Describe(calibration.Status, calibration.CalibrateEyes);
+            }
+
+            return _cachedCalibrationNote;
+        }
+
+        return null;
+    }
 
     private Calibration? FindCalibration()
     {
@@ -272,17 +306,24 @@ internal sealed class TrackingCardViewModel : ObservableObject
         return Card == TrackingCard.Advanced ? RangeChip() : CountChip();
     }
 
-    private static (string Text, ChipKind Kind, double Progress, bool ShowProgress) CalibrationChip(CalibrationStatus status) => status.State switch
+    private (string Text, ChipKind Kind, double Progress, bool ShowProgress) CalibrationChip(CalibrationStatus status)
     {
-        CalibrationState.Learning => (
-            TrackingText.Format(Resources.TrackingChip_Learning, ((int)Math.Floor(status.Progress * 100)).ToString(CultureInfo.CurrentCulture)),
-            ChipKind.Progress,
-            status.Progress,
-            status.Progress > 0),
-        CalibrationState.Ready => (Resources.TrackingChip_Ready, ChipKind.Success, 1, false),
-        CalibrationState.Off => (Resources.TrackingChip_Off, ChipKind.Neutral, 0, false),
-        _ => (Resources.TrackingChip_Off, ChipKind.Neutral, 0, false),
-    };
+        if (status.State == CalibrationState.Learning)
+        {
+            int percent = (int)Math.Floor(status.Progress * 100);
+            if (_cachedLearningPercent != percent || _cachedLearningText is null)
+            {
+                _cachedLearningPercent = percent;
+                _cachedLearningText = TrackingText.Format(Resources.TrackingChip_Learning, percent.ToString(CultureInfo.CurrentCulture));
+            }
+
+            return (_cachedLearningText, ChipKind.Progress, status.Progress, status.Progress > 0);
+        }
+
+        return status.State == CalibrationState.Ready
+            ? (Resources.TrackingChip_Ready, ChipKind.Success, 1, false)
+            : (Resources.TrackingChip_Off, ChipKind.Neutral, 0, false);
+    }
 
     private static (string Text, ChipKind Kind, double Progress, bool ShowProgress) FillChip(FillInState state) => state switch
     {
@@ -305,9 +346,18 @@ internal sealed class TrackingCardViewModel : ObservableObject
             }
         }
 
-        return changed == 0
-            ? (Resources.TrackingChip_DefaultRanges, ChipKind.Neutral, 0, false)
-            : (TrackingText.Format(Resources.TrackingChip_Changed, changed), ChipKind.Success, 0, false);
+        if (changed == 0)
+        {
+            return (Resources.TrackingChip_DefaultRanges, ChipKind.Neutral, 0, false);
+        }
+
+        if (_cachedChangedCount != changed || _cachedChangedText is null)
+        {
+            _cachedChangedCount = changed;
+            _cachedChangedText = TrackingText.Format(Resources.TrackingChip_Changed, changed);
+        }
+
+        return (_cachedChangedText, ChipKind.Success, 0, false);
     }
 
     private (string Text, ChipKind Kind, double Progress, bool ShowProgress) CountChip()
@@ -326,9 +376,19 @@ internal sealed class TrackingCardViewModel : ObservableObject
             }
         }
 
-        return total == 0
-            ? (Resources.TrackingChip_On, ChipKind.Success, 0, false)
-            : (TrackingText.Format(Resources.TrackingChip_Count, on, total), on > 0 ? ChipKind.Success : ChipKind.Neutral, 0, false);
+        if (total == 0)
+        {
+            return (Resources.TrackingChip_On, ChipKind.Success, 0, false);
+        }
+
+        (int On, int Total) countKey = (on, total);
+        if (_cachedCountKey != countKey || _cachedCountText is null)
+        {
+            _cachedCountKey = countKey;
+            _cachedCountText = TrackingText.Format(Resources.TrackingChip_Count, on, total);
+        }
+
+        return (_cachedCountText, on > 0 ? ChipKind.Success : ChipKind.Neutral, 0, false);
     }
 
     private void BuildRows()

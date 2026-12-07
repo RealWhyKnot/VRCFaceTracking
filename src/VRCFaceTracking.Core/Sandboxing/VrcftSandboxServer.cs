@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
@@ -8,6 +9,7 @@ namespace VRCFaceTracking.Core.Sandboxing;
 public sealed partial class VrcftSandboxServer : UdpFullDuplex
 {
     private readonly ILogger<VrcftSandboxServer> _logger;
+    private readonly ReplyUpdatePacket _reusableReplyUpdate = new();
     public OnPacketReceived? OnPacketReceived { get; set; }
     public VrcftSandboxServer(ILoggerFactory factory, int[] reservedPorts) : base(0, reservedPorts)
     {
@@ -28,36 +30,77 @@ public sealed partial class VrcftSandboxServer : UdpFullDuplex
         LogSandboxReceiveFailed(_logger, ex.SocketErrorCode);
     }
 
-    public override void OnBytesReceived(in byte[] data, in IPEndPoint endpoint)
+    protected override void OnBytesReceived(ReadOnlySpan<byte> data, int remotePort)
     {
-        if (VrcftPacketDecoder.TryDecodePacket(data, out IpcPacket? packet))
+        if (!VrcftPacketDecoder.TryReadPacketType(data, out IpcPacket.PacketType packetType))
         {
-            if (packet.GetPacketType() == IpcPacket.PacketType.Handshake)
+            return;
+        }
+
+        if (packetType == IpcPacket.PacketType.ReplyUpdate)
+        {
+            OnPacketReceived? callback = OnPacketReceived;
+            if (callback != null && _reusableReplyUpdate.TryDecode(data))
             {
-                var handshakePacket = (HandshakePacket)packet;
-                if (handshakePacket.IsValid)
+                IpcPacket reply = _reusableReplyUpdate;
+                callback(in reply, in remotePort);
+            }
+
+            return;
+        }
+
+        if (packetType == IpcPacket.PacketType.SplitPacketChunk)
+        {
+            if (OnPacketReceived == null)
+            {
+                return;
+            }
+
+            PartialPacket.DecodePacketToRented(data, out byte[]? rented, out int length, remotePort);
+            if (rented != null)
+            {
+                try
                 {
-                    LogReceivedHandshakePortSendingAck(_logger, endpoint.Port);
-                    SendData(in packet, in endpoint);
+                    HandleDecodedSpan(rented.AsSpan(0, length), remotePort);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
                 }
             }
-            if (OnPacketReceived != null)
+
+            return;
+        }
+
+        HandleDecodedSpan(data, remotePort);
+    }
+
+    private void HandleDecodedSpan(ReadOnlySpan<byte> data, int remotePort)
+    {
+        if (!VrcftPacketDecoder.TryDecodeSpan(data, out IpcPacket? packet))
+        {
+            return;
+        }
+
+        if (packet.GetPacketType() == IpcPacket.PacketType.Handshake)
+        {
+            var handshakePacket = (HandshakePacket)packet;
+            if (handshakePacket.IsValid)
             {
-                if (packet.GetPacketType() == IpcPacket.PacketType.SplitPacketChunk)
-                {
-                    PartialPacket.DecodePacket(data, out byte[]? combinedData, endpoint.Port);
-                    if (combinedData.Length > 0)
-                    {
-                        OnBytesReceived(combinedData, endpoint);
-                    }
-                }
-                else
-                {
-                    OnPacketReceived(packet, endpoint.Port);
-                }
+                LogReceivedHandshakePortSendingAck(_logger, remotePort);
+                SendData(in packet, in remotePort);
             }
         }
+
+        OnPacketReceived? callback = OnPacketReceived;
+        if (callback != null && packet.GetPacketType() != IpcPacket.PacketType.SplitPacketChunk)
+        {
+            callback(in packet, in remotePort);
+        }
     }
+
+    public override void OnBytesReceived(in byte[] data, in IPEndPoint endpoint) =>
+        OnBytesReceived(data.AsSpan(), endpoint.Port);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Starting sandbox host on port {Port}...")]
     private static partial void LogStartingSandboxHostPort(ILogger logger, int port);

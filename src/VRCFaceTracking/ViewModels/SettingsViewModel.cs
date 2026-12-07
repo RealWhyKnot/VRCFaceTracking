@@ -31,6 +31,7 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
     private readonly UpdateService _updateService;
     private readonly OpenVRService _openVRService;
     private readonly ExternalOscInputService _externalOsc;
+    private int _contributorsLoaded;
 
     [ObservableProperty] private List<GithubContributor> _contributors = [];
 
@@ -259,6 +260,14 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
 
         CheckUpdatesCommand = new AsyncRelayCommand(cancellationToken => _updateService.CheckAsync(manual: true, cancellationToken));
         ResetLogDirectoryCommand = new AsyncRelayCommand(cancellationToken => SetLogDirectoryAsync(LogDirectories.Default, cancellationToken));
+    }
+
+    public void EnsureContributorsLoaded()
+    {
+        if (Interlocked.CompareExchange(ref _contributorsLoaded, 1, 0) != 0)
+        {
+            return;
+        }
 
         _ = LoadContributorsAsync(CancellationToken.None);
     }
@@ -370,12 +379,13 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
 
     private async Task LoadContributorsAsync(CancellationToken cancellationToken)
     {
-        List<GithubContributor> bundled = GithubService.GetBundledContributors();
+        List<GithubContributor> bundled = await Task.Run(GithubService.GetBundledContributors, cancellationToken);
         if (bundled.Count > 0)
         {
             Contributors = bundled;
             return;
         }
+
         Contributors = await GithubService.GetContributorsAsync("benaclejames/VRCFaceTracking", cancellationToken);
     }
 }

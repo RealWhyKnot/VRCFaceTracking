@@ -1,18 +1,20 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.DependencyInjection;
+using VRCFaceTracking.Contracts;
 using VRCFaceTracking.Services.Logging;
 using VRCFaceTracking.ViewModels;
 
 namespace VRCFaceTracking.Views;
 
-internal sealed partial class OutputPage : UserControl
+internal sealed partial class OutputPage : UserControl, INotifyNavigated
 {
     private static readonly CompositeFormat LogSavedFormat = CompositeFormat.Parse(Strings.Resources.LogSaved);
     private static readonly CompositeFormat LogSaveFailedFormat = CompositeFormat.Parse(Strings.Resources.LogSaveFailed);
@@ -21,6 +23,7 @@ internal sealed partial class OutputPage : UserControl
     private const double StickThreshold = 40;
     private bool _snapping;
     private bool _autoScroll = true;
+    private bool _attached;
 
     public OutputPage()
     {
@@ -28,6 +31,34 @@ internal sealed partial class OutputPage : UserControl
         DataContext = Ioc.Default.GetRequiredService<OutputViewModel>();
 
         LogItems.AddHandler(ScrollViewer.ScrollChangedEvent, OnLogItemsScrollChanged, RoutingStrategies.Bubble);
+    }
+
+    public void OnNavigatedTo()
+    {
+        if (_attached)
+        {
+            return;
+        }
+
+        _attached = true;
+        OutputPageLogger.AttachViewer();
+    }
+
+    public void OnNavigatedFrom()
+    {
+        if (!_attached)
+        {
+            return;
+        }
+
+        _attached = false;
+        OutputPageLogger.DetachViewer();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        OnNavigatedFrom();
     }
 
     private void OnLogItemsScrollChanged(object? sender, ScrollChangedEventArgs e)
@@ -114,17 +145,46 @@ internal sealed partial class OutputPage : UserControl
             return;
         }
 
+        string[] lines = SnapshotLogs();
+
         try
         {
             await using Stream stream = await file.OpenWriteAsync();
-            await using var writer = new StreamWriter(stream);
-            await writer.WriteAsync(JoinedLogText());
+            await Task.Run(() => WriteLinesAsync(stream, lines, CancellationToken.None));
+
             ViewModel.StatusMessage = string.Format(CultureInfo.CurrentCulture, LogSavedFormat, file.Name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ViewModel.StatusMessage = string.Format(CultureInfo.CurrentCulture, LogSaveFailedFormat, file.Name);
         }
+    }
+
+    private static string[] SnapshotLogs()
+    {
+        string[] lines = new string[OutputPageLogger.AllLogs.Count];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            lines[i] = OutputPageLogger.AllLogs[i].Message;
+        }
+
+        return lines;
+    }
+
+    private static async Task WriteLinesAsync(Stream stream, string[] lines, CancellationToken cancellationToken)
+    {
+        await using var writer = new StreamWriter(stream, leaveOpen: true);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (i > 0)
+            {
+                await writer.WriteAsync(writer.NewLine.AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
+
+            await writer.WriteAsync(lines[i].AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async void OpenLogsFolder_Click(object? sender, RoutedEventArgs e)
@@ -146,7 +206,7 @@ internal sealed partial class OutputPage : UserControl
     }
 
     private void ClearLogs_Click(object? sender, RoutedEventArgs e)
-        => OutputPageLogger.AllLogs.Clear();
+        => OutputPageLogger.Clear();
 
     private void AutoScrollToggle_IsCheckedChanged(object? sender, RoutedEventArgs e)
     {

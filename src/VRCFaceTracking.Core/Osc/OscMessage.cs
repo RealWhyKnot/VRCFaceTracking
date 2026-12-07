@@ -11,18 +11,27 @@ public sealed class OscMessage
     private readonly Action<object?> _valueSetter;
     private readonly int[]? _floatFieldSlots;
     private byte[]? _addressBytes;
+    private byte[]? _paddedAddressBytes;
 
     public string Address
     {
         get;
         set
         {
+            if (string.Equals(field, value, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             field = value;
             _addressBytes = null;
+            _paddedAddressBytes = null;
         }
     }
 
     internal ReadOnlySpan<byte> AddressBytes => _addressBytes ??= Encoding.UTF8.GetBytes(Address);
+
+    internal ReadOnlySpan<byte> PaddedAddressBytes => _paddedAddressBytes ??= BuildPaddedAddressBytes(Address);
 
     public object? Value
     {
@@ -77,6 +86,15 @@ public sealed class OscMessage
 
     public static OscMessage CreateBlob(string address, byte[] data) =>
         new(address, [new OscValue { Type = OscValueType.Blob, BlobValue = data }]);
+
+    private static byte[] BuildPaddedAddressBytes(string address)
+    {
+        int byteCount = Encoding.UTF8.GetByteCount(address);
+        int paddedLength = (byteCount + 4) & ~3;
+        byte[] buffer = new byte[paddedLength];
+        Encoding.UTF8.GetBytes(address, buffer);
+        return buffer;
+    }
 
     internal void SetValue<T>(T value) where T : struct
     {

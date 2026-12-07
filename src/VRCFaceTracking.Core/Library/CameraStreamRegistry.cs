@@ -50,6 +50,25 @@ public sealed class CameraStreamRegistry
         }
     }
 
+    public void Snapshot(ICollection<CameraStreamSnapshot> destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        destination.Clear();
+        lock (_lock)
+        {
+            if (destination is List<CameraStreamSnapshot> list)
+            {
+                list.AddRange(_streams);
+                return;
+            }
+
+            for (int i = 0; i < _streams.Count; i++)
+            {
+                destination.Add(_streams[i]);
+            }
+        }
+    }
+
     public void ClearModule(Guid moduleId)
     {
         lock (_lock)

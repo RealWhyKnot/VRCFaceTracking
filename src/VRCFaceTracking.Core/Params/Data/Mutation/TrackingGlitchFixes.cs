@@ -24,6 +24,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     private const int QuietFeature = 0;
     private const int EyelidFeature = 1;
     private const int RelaxFeature = 2;
+    private const double TriggerStampIntervalSeconds = 0.25;
 
     private static readonly UnifiedExpressions[] TwitchShapes =
     [
@@ -45,9 +46,13 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     private float[] _raw = [];
     private float[] _previousRaw = [];
     private bool _hasPreviousRaw;
+    private bool _hasCapturedRaw;
     private double _lastTime = -1;
     private double _lastVoiceAt = double.NaN;
     private double _rawChangedAt;
+    private double _lastQuietMarkAt = double.NegativeInfinity;
+    private double _lastEyelidMarkAt = double.NegativeInfinity;
+    private double _lastRelaxMarkAt = double.NegativeInfinity;
     private float _quiet;
     private float _relax;
     private bool _relaxing;
@@ -99,6 +104,17 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     internal Func<UnifiedTrackingData> RawInput { get; set; } = () => UnifiedTracking.Data;
     internal Func<VoiceReading?> Voice { get; set; } = () => VoiceActivity.Latest;
 
+    internal void CaptureRaw(UnifiedTrackingData raw)
+    {
+        if (!StuckEyelidFallback && !RelaxOnFreeze)
+        {
+            return;
+        }
+
+        CopyRawFrom(raw);
+        _hasCapturedRaw = true;
+    }
+
     public override void MutateData(ref UnifiedTrackingData data)
     {
         double now = NowSeconds();
@@ -107,7 +123,14 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
 
         if (StuckEyelidFallback || RelaxOnFreeze)
         {
-            ReadRaw();
+            if (_hasCapturedRaw)
+            {
+                _hasCapturedRaw = false;
+            }
+            else
+            {
+                ReadRaw();
+            }
         }
 
         if (QuietMouth)
@@ -147,27 +170,42 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     {
         using (UnifiedTracking.LockData())
         {
-            UnifiedTrackingData raw = RawInput();
-            int shapes = raw.Shapes.Length;
-            if (_raw.Length != shapes + EyeValues)
-            {
-                _raw = new float[shapes + EyeValues];
-                _previousRaw = new float[shapes + EyeValues];
-                _hasPreviousRaw = false;
-            }
-
-            for (int i = 0; i < shapes; i++)
-            {
-                _raw[i] = raw.Shapes[i].Weight;
-            }
-
-            _raw[shapes] = raw.Eye.Left.Openness;
-            _raw[shapes + 1] = raw.Eye.Right.Openness;
-            _raw[shapes + 2] = raw.Eye.Left.Gaze.x;
-            _raw[shapes + 3] = raw.Eye.Left.Gaze.y;
-            _raw[shapes + 4] = raw.Eye.Right.Gaze.x;
-            _raw[shapes + 5] = raw.Eye.Right.Gaze.y;
+            CopyRawFrom(RawInput());
         }
+    }
+
+    private void CopyRawFrom(UnifiedTrackingData raw)
+    {
+        int shapes = raw.Shapes.Length;
+        if (_raw.Length != shapes + EyeValues)
+        {
+            _raw = new float[shapes + EyeValues];
+            _previousRaw = new float[shapes + EyeValues];
+            _hasPreviousRaw = false;
+        }
+
+        for (int i = 0; i < shapes; i++)
+        {
+            _raw[i] = raw.Shapes[i].Weight;
+        }
+
+        _raw[shapes] = raw.Eye.Left.Openness;
+        _raw[shapes + 1] = raw.Eye.Right.Openness;
+        _raw[shapes + 2] = raw.Eye.Left.Gaze.x;
+        _raw[shapes + 3] = raw.Eye.Left.Gaze.y;
+        _raw[shapes + 4] = raw.Eye.Right.Gaze.x;
+        _raw[shapes + 5] = raw.Eye.Right.Gaze.y;
+    }
+
+    private void MarkFeatureTriggered(int feature, double now, ref double lastMarkedAt)
+    {
+        if (Math.Abs(now - lastMarkedAt) < TriggerStampIntervalSeconds)
+        {
+            return;
+        }
+
+        lastMarkedAt = now;
+        MarkTriggered(feature);
     }
 
     private void QuietSilentMouth(UnifiedTrackingData data, double now, double dt)
@@ -194,7 +232,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
             return;
         }
 
-        MarkTriggered(QuietFeature);
+        MarkFeatureTriggered(QuietFeature, now, ref _lastQuietMarkAt);
         float trim = Math.Clamp(TwitchTrim, 0f, MaxTwitchTrim) * _quiet;
         foreach (UnifiedExpressions shape in TwitchShapes)
         {
@@ -232,7 +270,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
 
         if (coverLeft || coverRight)
         {
-            MarkTriggered(EyelidFeature);
+            MarkFeatureTriggered(EyelidFeature, now, ref _lastEyelidMarkAt);
         }
 
         if (coverLeft)
@@ -276,7 +314,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
             return;
         }
 
-        MarkTriggered(RelaxFeature);
+        MarkFeatureTriggered(RelaxFeature, now, ref _lastRelaxMarkAt);
         float keep = 1f - _relax;
         for (int i = 0; i < data.Shapes.Length; i++)
         {
