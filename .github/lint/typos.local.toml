@@ -1,9 +1,0 @@
-[default]
-extend-ignore-re = [
-  '\bStrCpy\b',
-  '\bWriteableBitmap\b',
-]
-
-[default.extend-words]
-Adres = "Adres"
-tema = "tema"
