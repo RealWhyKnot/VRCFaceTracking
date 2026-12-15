@@ -23,7 +23,6 @@
         <x:Double x:Key="ConfirmMaxWidth">280</x:Double>
         <Thickness x:Key="ChipPadding">8,2</Thickness>
         <Thickness x:Key="ChipMargin">12,0</Thickness>
-        <Thickness x:Key="ChipMarginLead">12,0,0,0</Thickness>
         <Thickness x:Key="IndentMargin">24,0,0,0</Thickness>
     </Styles.Resources>
 

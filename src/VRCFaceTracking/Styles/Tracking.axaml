@@ -58,10 +58,6 @@
         <Setter Property="Background" Value="{DynamicResource SystemFillColorNeutralBackgroundBrush}" />
     </Style>
 
-    <Style Selector="Grid.tracking-live-header > Border.chip">
-        <Setter Property="Margin" Value="{StaticResource ChipMarginLead}" />
-    </Style>
-
     <Style Selector="TextBlock.chip-text">
         <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -112,30 +108,24 @@
         <Setter Property="Margin" Value="0,8,0,0" />
     </Style>
 
-    <Style Selector="ToggleButton.tracking-section-toggle">
+    <Style Selector="ToggleButton.tracking-group">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
-        <Setter Property="Padding" Value="0,4" />
-        <Setter Property="Margin" Value="0,4,0,0" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="Padding" Value="0" />
     </Style>
 
-    <Style Selector="ToggleButton.tracking-section-toggle:checked /template/ ContentPresenter, ToggleButton.tracking-section-toggle:checked:pointerover /template/ ContentPresenter, ToggleButton.tracking-section-toggle:pointerover /template/ ContentPresenter">
+    <Style Selector="ToggleButton.tracking-group:checked /template/ ContentPresenter, ToggleButton.tracking-group:checked:pointerover /template/ ContentPresenter, ToggleButton.tracking-group:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
     </Style>
 
-    <Style Selector="ToggleButton.tracking-section-toggle:pointerover /template/ ContentPresenter, ToggleButton.tracking-section-toggle:checked:pointerover /template/ ContentPresenter">
+    <Style Selector="ToggleButton.tracking-group:pointerover /template/ ContentPresenter, ToggleButton.tracking-group:checked:pointerover /template/ ContentPresenter">
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
-    </Style>
-
-    <Style Selector="TextBlock.tracking-section-label">
-        <Setter Property="FontSize" Value="{StaticResource FontSizeBody}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style Selector="ui|SymbolIcon.chevron">
@@ -263,11 +253,6 @@
         <Setter Property="Height" Value="1" />
         <Setter Property="Margin" Value="0,12" />
         <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}" />
-    </Style>
-
-    <Style Selector="Grid.tracking-live-header">
-        <Setter Property="MinHeight" Value="{StaticResource ChipHeight}" />
-        <Setter Property="Margin" Value="0,0,0,12" />
     </Style>
 
     <Style Selector="StackPanel.tracking-legend">

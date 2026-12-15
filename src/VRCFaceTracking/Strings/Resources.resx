@@ -207,9 +207,6 @@
   <data name="AutoStartSettings_Header" xml:space="preserve">
     <value>Start with SteamVR</value>
   </data>
-  <data name="AutoStartSettings_Description" xml:space="preserve">
-    <value>Opens when SteamVR starts.</value>
-  </data>
   <data name="ForceReInitButton_Header" xml:space="preserve">
     <value>Restart tracking modules</value>
   </data>
@@ -218,6 +215,30 @@
   </data>
   <data name="ReInitButton_Content" xml:space="preserve">
     <value>Restart</value>
+  </data>
+  <data name="Settings_ResetAppPrompt" xml:space="preserve">
+    <value>Delete all VRCFaceTracking data on restart? This includes settings, calibration and installed modules.</value>
+  </data>
+  <data name="Settings_ResetAvatarPrompt" xml:space="preserve">
+    <value>Delete VRChat’s OSC avatar configs for all local accounts now? Custom edits will be lost.</value>
+  </data>
+  <data name="Settings_ResetPending" xml:space="preserve">
+    <value>App data will be deleted on restart.</value>
+  </data>
+  <data name="Settings_CancelReset" xml:space="preserve">
+    <value>Undo reset</value>
+  </data>
+  <data name="Settings_AvatarConfigsReset" xml:space="preserve">
+    <value>VRChat avatar configs deleted.</value>
+  </data>
+  <data name="Settings_NoAvatarConfigs" xml:space="preserve">
+    <value>No avatar configs found.</value>
+  </data>
+  <data name="Settings_ResetFailed" xml:space="preserve">
+    <value>Reset failed. Check the log for details.</value>
+  </data>
+  <data name="Settings_RestartFailed" xml:space="preserve">
+    <value>Restart failed. Check the log for details.</value>
   </data>
   <data name="ResetAvatarConfButton_Header" xml:space="preserve">
     <value>Reset VRChat avatar configs</value>
@@ -271,7 +292,7 @@
     <value>Writes more detail to the log.</value>
   </data>
   <data name="VerboseLoggingForcedDescription" xml:space="preserve">
-    <value>Always on for dev and beta builds.</value>
+    <value>Always on in this build.</value>
   </data>
   <data name="ShapeLoggingHeader" xml:space="preserve">
     <value>Face shape stats</value>
@@ -296,9 +317,6 @@
   </data>
   <data name="ExitWithSteamVrHeader" xml:space="preserve">
     <value>Close with SteamVR</value>
-  </data>
-  <data name="ExitWithSteamVrDescription" xml:space="preserve">
-    <value>Quits when SteamVR shuts down.</value>
   </data>
   <data name="ModuleCrashedText" xml:space="preserve">
     <value>Module process stopped unexpectedly</value>
@@ -513,9 +531,6 @@
   <data name="TrackingMaster_Title" xml:space="preserve">
     <value>Adjust tracking</value>
   </data>
-  <data name="TrackingMaster_OnDescription" xml:space="preserve">
-    <value>Changes apply before tracking reaches your avatar.</value>
-  </data>
   <data name="TrackingMaster_OffDescription" xml:space="preserve">
     <value>Your avatar gets raw tracking.</value>
   </data>
@@ -524,9 +539,6 @@
   </data>
   <data name="TrackingPreview_Adjusted" xml:space="preserve">
     <value>Adjusted</value>
-  </data>
-  <data name="TrackingPreview_Waiting" xml:space="preserve">
-    <value>Waiting for tracking data.</value>
   </data>
   <data name="TrackingPreview_LeftEye" xml:space="preserve">
     <value>Left eye open</value>
@@ -552,15 +564,6 @@
   <data name="TrackingPreview_CheekSquint" xml:space="preserve">
     <value>Cheek squint</value>
   </data>
-  <data name="TrackingActivity_Waiting" xml:space="preserve">
-    <value>No tracking data</value>
-  </data>
-  <data name="TrackingActivity_Active" xml:space="preserve">
-    <value>Tracking</value>
-  </data>
-  <data name="TrackingActivity_Idle" xml:space="preserve">
-    <value>No new data</value>
-  </data>
   <data name="TrackingCard_SwitchName" xml:space="preserve">
     <value>Turn {0} on or off</value>
   </data>
@@ -570,53 +573,47 @@
   <data name="TrackingCard_Fewer" xml:space="preserve">
     <value>Fewer settings</value>
   </data>
-  <data name="TrackingCard_ShowRanges" xml:space="preserve">
-    <value>Show ranges</value>
-  </data>
-  <data name="TrackingCard_HideRanges" xml:space="preserve">
-    <value>Hide ranges</value>
-  </data>
   <data name="TrackingCard_Calibration_Title" xml:space="preserve">
     <value>Calibration</value>
   </data>
   <data name="TrackingCard_Calibration_Description" xml:space="preserve">
-    <value>Learns your range and saves it for next time.</value>
+    <value>Learns your movement range.</value>
   </data>
   <data name="TrackingCard_Smoothing_Title" xml:space="preserve">
     <value>Smoothing</value>
   </data>
   <data name="TrackingCard_Smoothing_Description" xml:space="preserve">
-    <value>Smooths jitter with a slight delay.</value>
+    <value>Less jitter, slight delay.</value>
   </data>
   <data name="TrackingCard_Eyes_Title" xml:space="preserve">
     <value>Eyes</value>
   </data>
   <data name="TrackingCard_Eyes_Description" xml:space="preserve">
-    <value>Steadier eyelids and gaze.</value>
+    <value>Eyelids and gaze.</value>
   </data>
   <data name="TrackingCard_Mouth_Title" xml:space="preserve">
     <value>Mouth</value>
   </data>
   <data name="TrackingCard_Mouth_Description" xml:space="preserve">
-    <value>Calms idle mouth and lip overlap.</value>
+    <value>Jaw and lip closure.</value>
   </data>
   <data name="TrackingCard_FillIns_Title" xml:space="preserve">
     <value>Fill-ins</value>
   </data>
   <data name="TrackingCard_FillIns_Description" xml:space="preserve">
-    <value>Fills missing shapes from real sensors.</value>
+    <value>Estimate missing expressions.</value>
   </data>
   <data name="TrackingCard_AutoFixes_Title" xml:space="preserve">
     <value>Auto-fixes</value>
   </data>
   <data name="TrackingCard_AutoFixes_Description" xml:space="preserve">
-    <value>Handles glitches and frozen tracking.</value>
+    <value>Twitches, uneven eyes and dropouts.</value>
   </data>
   <data name="TrackingCard_Advanced_Title" xml:space="preserve">
-    <value>Advanced</value>
+    <value>Expression ranges</value>
   </data>
   <data name="TrackingCard_Advanced_Description" xml:space="preserve">
-    <value>Floor and ceiling limits per shape.</value>
+    <value>Set movement limits.</value>
   </data>
   <data name="TrackingCard_Other_Title" xml:space="preserve">
     <value>Other settings</value>
@@ -646,7 +643,7 @@
     <value>Paused for VRChat face tracking</value>
   </data>
   <data name="TrackingChip_NotNeeded" xml:space="preserve">
-    <value>Not needed for this avatar</value>
+    <value>No matching gaps</value>
   </data>
   <data name="TrackingChip_Filling" xml:space="preserve">
     <value>Filling in</value>
@@ -658,7 +655,28 @@
     <value>{0} changed</value>
   </data>
   <data name="TrackingChip_Count" xml:space="preserve">
-    <value>{0} of {1} on</value>
+    <value>{0} on</value>
+  </data>
+  <data name="TrackingRow_Muted" xml:space="preserve">
+    <value>Paused while muted</value>
+  </data>
+  <data name="TrackingRow_WaitingForVoice" xml:space="preserve">
+    <value>Waiting for voice level from VRChat</value>
+  </data>
+  <data name="Tracking_Filter_SmoothMouth" xml:space="preserve">
+    <value>Smooth mouth and jaw</value>
+  </data>
+  <data name="Tracking_Filter_SmoothMouth_Tip" xml:space="preserve">
+    <value>Turn off for immediate jaw, lip and tongue movement.</value>
+  </data>
+  <data name="Tracking_Filter_Smoothing_Tip" xml:space="preserve">
+    <value>More smoothing reduces jitter and adds delay.</value>
+  </data>
+  <data name="Tracking_SignalFillIn_CheekToEyeSquint_Tip" xml:space="preserve">
+    <value>Uses cheek squint for missing eye squint, or vice versa.</value>
+  </data>
+  <data name="Tracking_SignalFillIn_DimpleToSmile_Tip" xml:space="preserve">
+    <value>Uses dimples only when smile tracking is missing.</value>
   </data>
   <data name="TrackingRow_Watching" xml:space="preserve">
     <value>Standing by</value>
@@ -668,9 +686,6 @@
   </data>
   <data name="TrackingRow_LastActive" xml:space="preserve">
     <value>Last active {0}</value>
-  </data>
-  <data name="TrackingRow_AlwaysOn" xml:space="preserve">
-    <value>Always on</value>
   </data>
   <data name="TrackingTime_JustNow" xml:space="preserve">
     <value>just now</value>
@@ -693,6 +708,12 @@
   <data name="TrackingRange_ResetName" xml:space="preserve">
     <value>Reset {0}</value>
   </data>
+  <data name="TrackingRange_Group" xml:space="preserve">
+    <value>Expression group</value>
+  </data>
+  <data name="TrackingRange_GroupChanged" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
   <data name="TrackingRange_Reset" xml:space="preserve">
     <value>Reset to default</value>
   </data>
@@ -704,9 +725,6 @@
   </data>
   <data name="TrackingAction_Cancel" xml:space="preserve">
     <value>Cancel</value>
-  </data>
-  <data name="TrackingSection_Eyelids" xml:space="preserve">
-    <value>Eyelids</value>
   </data>
   <data name="TrackingSection_Gaze" xml:space="preserve">
     <value>Gaze</value>
@@ -796,13 +814,25 @@
     <value>Match eyelids</value>
   </data>
   <data name="Tracking_EyeAssists_EyelidSync_Tip" xml:space="preserve">
-    <value>Pulls both eyelids toward the same openness.</value>
+    <value>Matches eyelid openness and eye widening.</value>
   </data>
   <data name="Tracking_EyeAssists_SyncStrength" xml:space="preserve">
     <value>Match strength</value>
   </data>
   <data name="Tracking_EyeAssists_SyncToMostOpen" xml:space="preserve">
-    <value>Follow more open eye</value>
+    <value>Match to</value>
+  </data>
+  <data name="Tracking_EyeAssists_MoreClosed" xml:space="preserve">
+    <value>More closed eye</value>
+  </data>
+  <data name="Tracking_EyeAssists_MoreOpen" xml:space="preserve">
+    <value>More open eye</value>
+  </data>
+  <data name="TrackingPreview_HorizontalDifference" xml:space="preserve">
+    <value>Horizontal eye difference</value>
+  </data>
+  <data name="TrackingPreview_VerticalDifference" xml:space="preserve">
+    <value>Vertical eye difference</value>
   </data>
   <data name="Tracking_EyeAssists_PreserveWinks" xml:space="preserve">
     <value>Keep winks</value>
@@ -817,10 +847,10 @@
     <value>Close assist strength</value>
   </data>
   <data name="Tracking_EyeAssists_EyeLidBlend" xml:space="preserve">
-    <value>Blend eyelids</value>
+    <value>Blend eyes and brows</value>
   </data>
   <data name="Tracking_EyeAssists_EyeLidBlend_Tip" xml:space="preserve">
-    <value>Mixes some of each eyelid into the other.</value>
+    <value>Averages pupils, brows and squint. Match eyelids takes priority.</value>
   </data>
   <data name="Tracking_EyeAssists_ForceEyesClosed" xml:space="preserve">
     <value>Force eyes closed</value>
@@ -835,10 +865,10 @@
     <value>Up-and-down limit</value>
   </data>
   <data name="Tracking_EyeAssists_ConvergenceFix" xml:space="preserve">
-    <value>Reduce cross-eyed look</value>
+    <value>Align eyes horizontally</value>
   </data>
   <data name="Tracking_EyeAssists_ConvergenceStrength" xml:space="preserve">
-    <value>Cross-eye fix strength</value>
+    <value>Horizontal alignment</value>
   </data>
   <data name="Tracking_MouthBrowAssists_IdleMouthAutoClose" xml:space="preserve">
     <value>Close idle mouth</value>
@@ -874,7 +904,7 @@
     <value>Both eyes share the same up and down gaze.</value>
   </data>
   <data name="Tracking_SignalFillIn_CheekToEyeSquint" xml:space="preserve">
-    <value>Eye squint from cheeks</value>
+    <value>Cheek and eye squint</value>
   </data>
   <data name="Tracking_SignalFillIn_CheekStrength" xml:space="preserve">
     <value>Cheek strength</value>
@@ -955,7 +985,7 @@
     <value>Quiet mouth while silent</value>
   </data>
   <data name="Tracking_TrackingGlitchFixes_QuietMouth_Tip" xml:space="preserve">
-    <value>Hides small mouth twitches while you're not talking.</value>
+    <value>Uses VRChat’s voice level to detect silence.</value>
   </data>
   <data name="Tracking_TrackingGlitchFixes_TwitchTrim" xml:space="preserve">
     <value>Max twitch size</value>
@@ -1015,7 +1045,7 @@
     <value>Lip pucker</value>
   </data>
   <data name="Tracking_ParameterAdjustment_MouthOpener" xml:space="preserve">
-    <value>Mouth open</value>
+    <value>Upper and lower lip movement</value>
   </data>
   <data name="Tracking_ParameterAdjustment_MouthSmile" xml:space="preserve">
     <value>Smile</value>
@@ -1168,7 +1198,7 @@
     <value>Port your external tracker sends to.</value>
   </data>
   <data name="ExternalOsc_PortConflict" xml:space="preserve">
-    <value>Use a port VRChat does not use.</value>
+    <value>VRChat uses this port.</value>
   </data>
   <data name="ExternalOsc_Listening" xml:space="preserve">
     <value>Listening on port {0}</value>
@@ -1189,34 +1219,34 @@
     <value>Settings</value>
   </data>
   <data name="Settings_Connection_Title" xml:space="preserve">
-    <value>Connection</value>
-  </data>
-  <data name="Settings_Connection_Description" xml:space="preserve">
-    <value>Where tracking data goes in VRChat.</value>
+    <value>VRChat connection</value>
   </data>
   <data name="Settings_Port_Error" xml:space="preserve">
-    <value>Enter a number from 1 to 65535.</value>
+    <value>Enter 1 to 65535.</value>
   </data>
   <data name="Settings_Address_Error" xml:space="preserve">
     <value>Enter a valid IP address.</value>
+  </data>
+  <data name="Settings_StartupOnly_Title" xml:space="preserve">
+    <value>Startup</value>
   </data>
   <data name="Settings_Startup_Title" xml:space="preserve">
     <value>Startup and updates</value>
   </data>
   <data name="Settings_Developer_Description" xml:space="preserve">
-    <value>Turn on for logs and repair tools.</value>
+    <value>Logging and repair tools.</value>
   </data>
   <data name="Settings_Troubleshooting_Title" xml:space="preserve">
-    <value>Troubleshooting</value>
+    <value>Repair tools</value>
   </data>
   <data name="Settings_Troubleshooting_Enable" xml:space="preserve">
     <value>Enable repair tools</value>
   </data>
   <data name="Settings_Troubleshooting_EnableDescription" xml:space="preserve">
-    <value>Unlocks actions that can reset your setup.</value>
+    <value>Debug output and data resets.</value>
   </data>
   <data name="Settings_Troubleshooting_Tooltip" xml:space="preserve">
-    <value>Turn on to use the actions below.</value>
+    <value>Turning this off ends temporary output overrides.</value>
   </data>
   <data name="Settings_Link_Source" xml:space="preserve">
     <value>Source code</value>
@@ -1226,8 +1256,5 @@
   </data>
   <data name="Settings_Link_Privacy" xml:space="preserve">
     <value>Privacy policy</value>
-  </data>
-  <data name="Settings_Link_Open" xml:space="preserve">
-    <value>Open</value>
   </data>
 </root>

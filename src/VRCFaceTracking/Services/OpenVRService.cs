@@ -223,19 +223,29 @@ internal sealed partial class OpenVRService : IDisposable
 
     public bool AutoStart
     {
-        get => IsInitialized && OpenVR.Applications.GetApplicationAutoLaunch("benaclejames.vrcft");
+        get
+        {
+            lock (_initLock)
+            {
+                return IsInitialized && OpenVR.Applications.GetApplicationAutoLaunch("benaclejames.vrcft");
+            }
+        }
+
         set
         {
-            if (!IsInitialized && !Initialize())
+            lock (_initLock)
             {
-                LogFailedSetAutoStartPreferenceOpenVR(_logger);
-                return;
-            }
+                if (!IsInitialized && !Initialize())
+                {
+                    LogFailedSetAutoStartPreferenceOpenVR(_logger);
+                    return;
+                }
 
-            EVRApplicationError setAutoLaunchResult = OpenVR.Applications.SetApplicationAutoLaunch("benaclejames.vrcft", value);
-            if (setAutoLaunchResult != EVRApplicationError.None)
-            {
-                LogFailedSetAutoLaunch(_logger, setAutoLaunchResult);
+                EVRApplicationError setAutoLaunchResult = OpenVR.Applications.SetApplicationAutoLaunch("benaclejames.vrcft", value);
+                if (setAutoLaunchResult != EVRApplicationError.None)
+                {
+                    LogFailedSetAutoLaunch(_logger, setAutoLaunchResult);
+                }
             }
         }
     }

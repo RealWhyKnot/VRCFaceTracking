@@ -13,12 +13,21 @@ internal sealed class OscFieldViewModel : ObservableObject
     private readonly Func<string, string?> _apply;
     private string _text;
 
-    public OscFieldViewModel(Func<string> read, Func<string, string?> apply)
+    public OscFieldViewModel(string label, string tip, Func<string> read, Func<string, string?> apply, string? watermark = null)
     {
+        Label = label;
+        Tip = tip;
+        Watermark = watermark;
         _read = read;
         _apply = apply;
         _text = read();
     }
+
+    public string Label { get; }
+
+    public string Tip { get; }
+
+    public string? Watermark { get; }
 
     public string Text
     {

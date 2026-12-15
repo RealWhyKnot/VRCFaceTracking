@@ -113,15 +113,16 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
 
     public bool IsOpenVREnabled => _openVRService.IsInitialized;
 
-    public string AutoStartDescription => IsOpenVREnabled
-        ? Strings.Resources.AutoStartSettings_Description
-        : Strings.Resources.AutoStartSettingsUnavailableDescription;
+    public static string StartupTitle => IsUpdateCheckAvailable ? Strings.Resources.Settings_Startup_Title : Strings.Resources.Settings_StartupOnly_Title;
 
-    public void RefreshOpenVrState()
+    public void RefreshOpenVrState(bool initialize = true)
     {
-        _openVRService.InitIfNotAlready();
+        if (initialize)
+        {
+            _openVRService.InitIfNotAlready();
+        }
+
         OnPropertyChanged(nameof(IsOpenVREnabled));
-        OnPropertyChanged(nameof(AutoStartDescription));
         OnPropertyChanged(nameof(AutoStart));
     }
 
@@ -167,12 +168,12 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
         ? Strings.Resources.VerboseLoggingForcedDescription
         : Strings.Resources.VerboseLoggingDescription;
 
-    public decimal LogFilesToKeep
+    public double LogFilesToKeep
     {
         get => _loggingSettings.LogFilesToKeep;
         set
         {
-            int clamped = (int)Math.Clamp(value, 1, 200);
+            int clamped = double.IsFinite(value) ? (int)Math.Clamp(value, 1, 200) : _loggingSettings.LogFilesToKeep;
             if (clamped == _loggingSettings.LogFilesToKeep)
             {
                 return;
@@ -245,10 +246,15 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
         _updateService = updateService;
         _externalOsc = externalOsc;
 
-        InPortField = new OscFieldViewModel(() => OscTarget.InPort.ToString(CultureInfo.CurrentCulture), text => ApplyPort(text, value => OscTarget.InPort = value));
-        OutPortField = new OscFieldViewModel(() => OscTarget.OutPort.ToString(CultureInfo.CurrentCulture), text => ApplyPort(text, value => OscTarget.OutPort = value));
-        AddressField = new OscFieldViewModel(() => OscTarget.DestinationAddress ?? string.Empty, ApplyAddress);
-        ExternalOscPortField = new OscFieldViewModel(() => _externalOsc.Settings.Port.ToString(CultureInfo.CurrentCulture), ApplyExternalPort);
+        InPortField = new OscFieldViewModel(Strings.Resources.OscInPortLabel, Strings.Resources.OscInPortTooltip,
+            () => OscTarget.InPort.ToString(CultureInfo.CurrentCulture), text => ApplyPort(text, value => OscTarget.InPort = value));
+        OutPortField = new OscFieldViewModel(Strings.Resources.OscOutPortLabel, Strings.Resources.OscOutPortTooltip,
+            () => OscTarget.OutPort.ToString(CultureInfo.CurrentCulture), text => ApplyPort(text, value => OscTarget.OutPort = value));
+        AddressField = new OscFieldViewModel(Strings.Resources.OscAddressLabel, Strings.Resources.OscAddressTooltip,
+            () => OscTarget.DestinationAddress ?? string.Empty, ApplyAddress, Core.Models.OscTarget.DefaultDestinationAddress);
+        ExternalOscPortField = new OscFieldViewModel(Strings.Resources.ExternalOsc_PortLabel, Strings.Resources.ExternalOsc_PortTooltip,
+            () => _externalOsc.Settings.Port.ToString(CultureInfo.CurrentCulture), ApplyExternalPort);
+        Developer.PropertyChanged += OnDeveloperChanged;
         OscTarget.PropertyChanged += OnOscTargetChanged;
         RefreshExternalOsc();
 
@@ -361,6 +367,14 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
 
         OscTarget.DestinationAddress = address;
         return null;
+    }
+
+    private void OnDeveloperChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!Developer.Enabled)
+        {
+            RiskySettings.Enabled = false;
+        }
     }
 
     private void OnOscTargetChanged(object? sender, PropertyChangedEventArgs e)

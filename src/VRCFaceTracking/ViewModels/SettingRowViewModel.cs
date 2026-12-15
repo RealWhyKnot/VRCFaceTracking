@@ -50,7 +50,13 @@ internal abstract class SettingRowViewModel : ObservableObject
 
     public ToggleRowViewModel? Parent { get; set; }
 
-    public bool IsVisible => !IsDeveloper || Card.Page.Developer.Enabled;
+    public bool IsChoice => Card.IsGroup && DependsOn == null && Component is MutationProperty;
+
+    public bool HasSelection => IsChoice && Component is MutationProperty property && (property.BoolValue || property.FloatValue > 0f);
+
+    public bool IsSelected => HasSelection && UnitOn;
+
+    public bool IsVisible => (!IsDeveloper || Card.Page.Developer.Enabled || IsSelected) && (Parent == null || Parent.IsChecked);
 
     public bool UnitOn => Unit?.IsCardOn(Card.Card) ?? true;
 
@@ -58,7 +64,7 @@ internal abstract class SettingRowViewModel : ObservableObject
 
     public SettingSectionViewModel? Section { get; set; }
 
-    public virtual bool IsEnabled => Card.Page.MasterOn && Card.IsOn && UnitOn && (Parent == null || Parent.IsChecked);
+    public virtual bool IsEnabled => Card.Page.MasterOn && (IsChoice || (UnitOn && (Parent == null || Parent.IsChecked)));
 
     public virtual void Refresh()
     {
@@ -78,6 +84,11 @@ internal abstract class SettingRowViewModel : ObservableObject
 
     private void OnComponentChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (sender is MutationProperty && !string.Equals(e.PropertyName, nameof(MutationProperty.Value), StringComparison.Ordinal))
+        {
+            return;
+        }
+
         if (Dispatcher.UIThread.CheckAccess())
         {
             OnValueChanged();

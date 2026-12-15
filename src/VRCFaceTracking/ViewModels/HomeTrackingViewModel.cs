@@ -39,7 +39,7 @@ internal sealed class HomeTrackingViewModel : ObservableObject
         Mouth.Update(WithExternal(ownership.Mouth, activity.ExternalFace));
         RefreshExternal(external);
 
-        (string text, ChipKind kind) = Describe(activity);
+        (string text, ChipKind kind) = TrackingText.Describe(activity);
         if (!string.Equals(text, ActivityText, StringComparison.Ordinal))
         {
             ActivityText = text;
@@ -87,21 +87,5 @@ internal sealed class HomeTrackingViewModel : ObservableObject
         {
             OnPropertyChanged(HasExternalTrackerArgs);
         }
-    }
-
-    public static (string Text, ChipKind Kind) Describe(TrackingActivity activity)
-    {
-        if (activity.VrChatNativeFaceTrackingActive)
-        {
-            return (Resources.HomeActivity_PausedForVrChat, ChipKind.Neutral);
-        }
-
-        return activity.State switch
-        {
-            TrackingActivityState.Active => (Resources.HomeActivity_Tracking, ChipKind.Success),
-            TrackingActivityState.Idle => (Resources.HomeActivity_NoNewData, ChipKind.Neutral),
-            TrackingActivityState.NoData => (Resources.HomeActivity_NoData, ChipKind.Neutral),
-            _ => (Resources.HomeActivity_NoData, ChipKind.Neutral),
-        };
     }
 }

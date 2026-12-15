@@ -68,7 +68,8 @@ internal sealed class RangeRowViewModel : SettingRowViewModel
         OnPropertyChanged(LowerArgs);
         OnPropertyChanged(UpperArgs);
         OnPropertyChanged(IsDefaultArgs);
-        Card.RefreshStatus();
+        Section?.Refresh();
+        Card.RefreshRanges();
     }
 
     private void Apply(double lower, double upper, bool movingUpper)

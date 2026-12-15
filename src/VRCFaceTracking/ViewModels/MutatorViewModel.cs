@@ -7,6 +7,7 @@ using VRCFaceTracking.Core;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Params.Data.Mutation;
 using VRCFaceTracking.Core.Services;
+using VRCFaceTracking.Helpers;
 using VRCFaceTracking.Strings;
 
 namespace VRCFaceTracking.ViewModels;
@@ -23,6 +24,8 @@ internal sealed class MutatorViewModel : ObservableRecipient
     private readonly UnifiedTrackingMutator _mutator;
     private readonly OscQueryService _oscQuery;
     private readonly DispatcherTimer _timer;
+    private EyeAssists? _eyes;
+    private Correctors? _correctors;
     private int _tick;
     private int _rebuildPosted;
     private int _rebuildDirty;
@@ -80,7 +83,7 @@ internal sealed class MutatorViewModel : ObservableRecipient
 
     public bool HasData { get; private set; }
 
-    public string ActivityText { get; private set; } = Resources.TrackingActivity_Waiting;
+    public string ActivityText { get; private set; } = Resources.HomeActivity_NoData;
 
     public ChipKind ActivityKind { get; private set; }
 
@@ -124,8 +127,12 @@ internal sealed class MutatorViewModel : ObservableRecipient
         TrackingPreviewValues adjusted = snapshot.Adjusted;
         Channels[0].Set(raw.EyeOpennessLeft, adjusted.EyeOpennessLeft);
         Channels[1].Set(raw.EyeOpennessRight, adjusted.EyeOpennessRight);
-        Channels[2].Set(raw.GazeX, adjusted.GazeX);
-        Channels[3].Set(raw.GazeY, adjusted.GazeY);
+        bool horizontal = _eyes is { IsActive: true, ConvergenceFix: true };
+        bool vertical = _correctors is { IsActive: true, AutoFixesOn: true, EyeLookSymmetrize: true };
+        Channels[2].Label = horizontal ? Resources.TrackingPreview_HorizontalDifference : Resources.TrackingPreview_LookSideways;
+        Channels[3].Label = vertical ? Resources.TrackingPreview_VerticalDifference : Resources.TrackingPreview_LookUpDown;
+        Channels[2].Set(horizontal ? raw.HorizontalDifference : raw.GazeX, horizontal ? adjusted.HorizontalDifference : adjusted.GazeX);
+        Channels[3].Set(vertical ? raw.VerticalDifference : raw.GazeY, vertical ? adjusted.VerticalDifference : adjusted.GazeY);
         Channels[4].Set(raw.JawOpen, adjusted.JawOpen);
         Channels[5].Set(raw.MouthSmile, adjusted.MouthSmile);
         Channels[6].Set(raw.EyeSquint, adjusted.EyeSquint);
@@ -135,14 +142,7 @@ internal sealed class MutatorViewModel : ObservableRecipient
     public void RefreshStatus()
     {
         TrackingActivity activity = _mutator.Activity;
-        (string text, ChipKind kind) = activity.State switch
-        {
-            TrackingActivityState.Active => (Resources.TrackingActivity_Active, ChipKind.Success),
-            TrackingActivityState.Idle => (Resources.TrackingActivity_Idle, ChipKind.Neutral),
-            TrackingActivityState.NoData => (Resources.TrackingActivity_Waiting, ChipKind.Neutral),
-            _ => (Resources.TrackingActivity_Waiting, ChipKind.Neutral),
-        };
-
+        (string text, ChipKind kind) = TrackingText.Describe(activity);
         bool hasData = activity.State != TrackingActivityState.NoData;
         if (hasData != HasData)
         {
@@ -188,6 +188,8 @@ internal sealed class MutatorViewModel : ObservableRecipient
         }
 
         Cards.Clear();
+        _eyes = _mutator.Mutations.OfType<EyeAssists>().FirstOrDefault();
+        _correctors = _mutator.Mutations.OfType<Correctors>().FirstOrDefault();
         Dictionary<TrackingCard, List<TrackingMutation>> units = [];
         foreach (TrackingMutation mutation in _mutator.Mutations)
         {
