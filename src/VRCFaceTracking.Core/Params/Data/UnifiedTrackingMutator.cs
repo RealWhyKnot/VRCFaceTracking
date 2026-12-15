@@ -52,6 +52,7 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
         {
             if (applied)
             {
+                KeepInRange(_inputBuffer);
                 for (int i = 0; i < Mutations.Count; i++)
                 {
                     if (Mutations[i] is TrackingGlitchFixes { IsActive: true } glitchFixes)
@@ -73,6 +74,27 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
 
         return _inputBuffer;
     }
+
+    private static void KeepInRange(UnifiedTrackingData data)
+    {
+        for (int i = 0; i < data.Shapes.Length; i++)
+        {
+            ref float weight = ref data.Shapes[i].Weight;
+            weight = InRange(weight, fallback: 0f);
+        }
+
+        KeepInRange(ref data.Eye.Left);
+        KeepInRange(ref data.Eye.Right);
+    }
+
+    private static void KeepInRange(ref UnifiedSingleEyeData eye)
+    {
+        eye.Openness = InRange(eye.Openness, fallback: 1f);
+        eye.Gaze.x = float.IsFinite(eye.Gaze.x) ? eye.Gaze.x : 0f;
+        eye.Gaze.y = float.IsFinite(eye.Gaze.y) ? eye.Gaze.y : 0f;
+    }
+
+    private static float InRange(float value, float fallback) => float.IsFinite(value) ? Math.Clamp(value, 0f, 1f) : fallback;
 
     public TrackingPreviewSnapshot PreviewSnapshot
     {
