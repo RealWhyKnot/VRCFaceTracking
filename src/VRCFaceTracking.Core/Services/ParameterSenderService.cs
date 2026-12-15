@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Net.Sockets;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Contracts.Services;
@@ -20,6 +19,7 @@ public sealed partial class ParameterSenderService : BackgroundService
     private const double StallLateMs = 40;
     private const double SlowSendMs = 5;
     private const double StaleDataMs = 250;
+    private const double FailureReportIntervalMs = 10_000;
     private static readonly double ToMs = 1000.0 / Stopwatch.Frequency;
 
     private readonly DiagStat _tickGap = new();
@@ -52,6 +52,7 @@ public sealed partial class ParameterSenderService : BackgroundService
     private int _lastExternalVersion;
     private long _lastTick;
     private long _lastReport;
+    private long _lastFailureReport;
     private long _lastUpdate;
     private long _lastDataUpdate;
 
@@ -184,14 +185,27 @@ public sealed partial class ParameterSenderService : BackgroundService
             {
                 Tick(waitMs);
             }
-            catch (Exception e) when (e is SocketException or ObjectDisposedException)
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                LogFailedSendQueuedOscMessages(_logger, e, _batch.Count);
+                ReportFailedTick(e);
             }
         }
 
         _shapeLog?.Report(Stopwatch.GetTimestamp());
         _timerResolution.Release();
+    }
+
+    private void ReportFailedTick(Exception exception)
+    {
+        long now = Stopwatch.GetTimestamp();
+        _lastUpdate = now;
+        if (_lastFailureReport != 0 && (now - _lastFailureReport) * ToMs < FailureReportIntervalMs)
+        {
+            return;
+        }
+
+        _lastFailureReport = now;
+        LogFailedTrackingUpdate(_logger, exception, _batch.Count);
     }
 
     private int NextWaitMs()
@@ -413,6 +427,6 @@ public sealed partial class ParameterSenderService : BackgroundService
     [LoggerMessage(Level = LogLevel.Debug, Message = "diag.send SLOW send {Ms:N2}ms for {Count} messages")]
     private static partial void LogDiagSendSlowSendMs(ILogger logger, double ms, int count);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to send {Count} queued OSC messages")]
-    private static partial void LogFailedSendQueuedOscMessages(ILogger logger, Exception exception, int count);
+    [LoggerMessage(Level = LogLevel.Error, Message = "A tracking update failed with {Count} OSC messages in the batch")]
+    private static partial void LogFailedTrackingUpdate(ILogger logger, Exception exception, int count);
 }
