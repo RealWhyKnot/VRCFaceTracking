@@ -3,31 +3,63 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Models;
 using VRCFaceTracking.Core.Services;
+using VRCFaceTracking.Strings;
 
 namespace VRCFaceTracking.ViewModels;
 
 internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
 {
     private readonly IModuleDataService _moduleDataService;
-    [ObservableProperty] private InstallableTrackingModule? _selected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstall), nameof(CanUninstall), nameof(InstallButtonText),
+        nameof(ShowModulePage), nameof(IsLegacyModule))]
+    private InstallableTrackingModule? _selected;
+
     [ObservableProperty] private string _searchQuery = string.Empty;
-    [ObservableProperty] private bool _canInstall;
-    [ObservableProperty] private bool _canUninstall;
-    [ObservableProperty] private bool _isBusy;
-    [ObservableProperty] private string _installButtonText = Strings.Resources.ModuleActionInstall;
-    [ObservableProperty] private string _uninstallButtonText = Strings.Resources.ModuleActionUninstall;
-    private bool _loading;
-    private bool _suppressFilter;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsBusy), nameof(CanInteract), nameof(InstallButtonText), nameof(UninstallButtonText))]
+    private ModuleOperation _operation;
+
+    [ObservableProperty] private string _actionMessage = string.Empty;
+    [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private bool _registryUnavailable;
+    private bool _replacing;
 
     public ObservableCollection<InstallableTrackingModule> ModuleInfos { get; } = [];
-    public ObservableCollection<InstallableTrackingModule> FilteredModuleInfos { get; } = [];
+
+    public IReadOnlyList<InstallableTrackingModule> FilteredModuleInfos
+    {
+        get;
+        private set => SetProperty(ref field, value);
+    } = [];
+
+    public bool IsBusy => Operation != ModuleOperation.None;
+    public bool CanInteract => !IsBusy && !IsLoading;
+    public bool HasResults => FilteredModuleInfos.Count > 0;
+    public bool CanClearSearch => !IsLoading && !HasResults && !string.IsNullOrWhiteSpace(SearchQuery);
+
+    public bool IsLegacyModule => Selected is { AssemblyLoadPath.Length: > 0 } module && module.ModuleId == Guid.Empty;
+    public bool ShowModulePage => Selected?.ModulePageUrl is { IsAbsoluteUri: true, Scheme: "https" or "http" };
+    public bool CanInstall => Selected is { InstallationState: InstallState.NotInstalled or InstallState.Outdated }
+        && Selected.DownloadUrl is { IsAbsoluteUri: true, Scheme: "https" or "http" } && Selected.ModuleId != Guid.Empty;
+    public bool CanUninstall => Selected is { InstallationState: InstallState.Installed or InstallState.Outdated } && Selected.ModuleId != Guid.Empty;
+
+    public string InstallButtonText => Operation == ModuleOperation.Install ? Resources.ModuleActionInstalling
+        : Selected?.InstallationState == InstallState.Outdated ? Resources.ModuleActionUpdate : Resources.ModuleActionInstall;
+    public string UninstallButtonText => Operation == ModuleOperation.Uninstall ? Resources.ModuleActionUninstalling : Resources.ModuleActionUninstall;
+
+    public string SelectionHint => IsLoading ? Resources.ModuleRegistry_Loading
+        : HasResults ? Resources.ModuleRegistry_NoSelection_Text
+        : CanClearSearch ? Resources.ModuleRegistry_NoMatches
+        : Resources.ModuleRegistry_Empty;
 
     public ModuleRegistryViewModel(IModuleDataService moduleDataService)
     {
         _moduleDataService = moduleDataService;
         ModuleInfos.CollectionChanged += (_, _) =>
         {
-            if (!_suppressFilter)
+            if (!_replacing)
             {
                 ApplyFilter();
             }
@@ -36,126 +68,105 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
 
     partial void OnSearchQueryChanged(string value) => ApplyFilter();
 
-    partial void OnSelectedChanged(InstallableTrackingModule? value) => RefreshActionState();
-
-    public void RefreshActionState()
+    partial void OnIsLoadingChanged(bool value)
     {
-        InstallState? state = Selected?.InstallationState;
-        CanInstall = state is not null and not InstallState.Installed;
-        CanUninstall = state is InstallState.Installed or InstallState.Outdated;
-        IsBusy = false;
-        InstallButtonText = Strings.Resources.ModuleActionInstall;
-        UninstallButtonText = Strings.Resources.ModuleActionUninstall;
+        OnPropertyChanged(nameof(CanInteract));
+        OnPropertyChanged(nameof(SelectionHint));
+        OnPropertyChanged(nameof(CanClearSearch));
     }
 
     private void ApplyFilter()
     {
         string? query = SearchQuery?.Trim();
-        var desired = new List<InstallableTrackingModule>(ModuleInfos.Count);
-        for (int i = 0; i < ModuleInfos.Count; i++)
-        {
-            InstallableTrackingModule module = ModuleInfos[i];
-            if (string.IsNullOrEmpty(query)
-                || (module.ModuleName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
-                || (module.AuthorName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
-            {
-                desired.Add(module);
-            }
-        }
-
-        var desiredSet = new HashSet<InstallableTrackingModule>(desired);
-        for (int i = FilteredModuleInfos.Count - 1; i >= 0; i--)
-        {
-            if (!desiredSet.Contains(FilteredModuleInfos[i]))
-            {
-                FilteredModuleInfos.RemoveAt(i);
-            }
-        }
-
-        if (FilteredModuleInfos.Count == 0)
-        {
-            for (int i = 0; i < desired.Count; i++)
-            {
-                FilteredModuleInfos.Add(desired[i]);
-            }
-
-            return;
-        }
-
-        for (int i = 0; i < desired.Count; i++)
-        {
-            InstallableTrackingModule module = desired[i];
-            if (i < FilteredModuleInfos.Count && ReferenceEquals(FilteredModuleInfos[i], module))
-            {
-                continue;
-            }
-
-            int current = FilteredModuleInfos.IndexOf(module);
-            if (current < 0)
-            {
-                FilteredModuleInfos.Insert(i, module);
-            }
-            else if (current != i)
-            {
-                FilteredModuleInfos.Move(current, i);
-            }
-        }
+        InstallableTrackingModule? selected = Selected;
+        FilteredModuleInfos = [.. ModuleInfos.Where(module => string.IsNullOrEmpty(query)
+            || module.ModuleName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
+            || module.AuthorName?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)];
+        Selected = selected == null ? null : FilteredModuleInfos.FirstOrDefault(module =>
+            ReferenceEquals(selected, module) || (selected.ModuleId != Guid.Empty && module.ModuleId == selected.ModuleId)
+            || (selected.ModuleId == Guid.Empty && module.ModuleId == Guid.Empty && selected.AssemblyLoadPath.Length > 0
+                && string.Equals(selected.AssemblyLoadPath, module.AssemblyLoadPath, StringComparison.OrdinalIgnoreCase)));
+        OnPropertyChanged(nameof(SelectionHint));
+        OnPropertyChanged(nameof(HasResults));
+        OnPropertyChanged(nameof(CanClearSearch));
     }
 
     public async Task LoadModulesAsync(CancellationToken cancellationToken)
     {
-        if (_loading)
+        if (IsLoading)
         {
             return;
         }
 
-        _loading = true;
-        _suppressFilter = true;
+        cancellationToken.ThrowIfCancellationRequested();
+        IsLoading = true;
+        try
+        {
+            IEnumerable<InstallableTrackingModule> data = await _moduleDataService.GetRemoteModulesAsync(cancellationToken);
+            List<InstallableTrackingModule> installed = await Task.Run(
+                () => _moduleDataService.GetInstalledModules().Concat(_moduleDataService.GetLegacyModules()).ToList(),
+                cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            List<InstallableTrackingModule> remote = [.. data.OrderByDescending(x => string.Equals(x.AuthorName, "VRCFT Team", StringComparison.Ordinal))
+                .ThenBy(x => x.ModuleName, StringComparer.Ordinal)];
+            RegistryUnavailable = remote.Count == 0;
+            ReplaceModules(Combine(remote, installed));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or HttpRequestException)
+        {
+            RegistryUnavailable = true;
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
 
+    private static List<InstallableTrackingModule> Combine(List<InstallableTrackingModule> remote, List<InstallableTrackingModule> installed)
+    {
+        var byId = new Dictionary<Guid, InstallableTrackingModule>(remote.Count);
+        foreach (InstallableTrackingModule module in remote)
+        {
+            module.InstallationState = InstallState.NotInstalled;
+            if (module.ModuleId != Guid.Empty)
+            {
+                byId.TryAdd(module.ModuleId, module);
+            }
+        }
+
+        var result = new List<InstallableTrackingModule>(installed.Count + remote.Count);
+        foreach (InstallableTrackingModule module in installed)
+        {
+            if (byId.TryGetValue(module.ModuleId, out InstallableTrackingModule? entry))
+            {
+                entry.InstallationState = ModuleUpdates.IsUpdate(entry, module) ? InstallState.Outdated : InstallState.Installed;
+                result.Add(entry);
+            }
+            else
+            {
+                module.InstallationState = InstallState.Installed;
+                result.Add(module);
+            }
+        }
+
+        result.AddRange(remote.Where(module => module.InstallationState == InstallState.NotInstalled));
+        return result;
+    }
+
+    private void ReplaceModules(IEnumerable<InstallableTrackingModule> modules)
+    {
+        _replacing = true;
         try
         {
             ModuleInfos.Clear();
-
-            IEnumerable<InstallableTrackingModule> data = await _moduleDataService.GetRemoteModulesAsync(cancellationToken);
-
-            var remoteModules = data
-                .OrderByDescending(x => string.Equals(x.AuthorName, "VRCFT Team", StringComparison.Ordinal))
-                .ThenBy(x => x.ModuleName, StringComparer.Ordinal)
-                .ToList();
-            var byId = new Dictionary<Guid, InstallableTrackingModule>(remoteModules.Count);
-            foreach (InstallableTrackingModule module in remoteModules)
+            foreach (InstallableTrackingModule module in modules)
             {
-                module.InstallationState = InstallState.NotInstalled;
                 ModuleInfos.Add(module);
-                if (module.ModuleId != Guid.Empty)
-                {
-                    byId.TryAdd(module.ModuleId, module);
-                }
-            }
-
-            List<InstallableTrackingModule> installedModules = await Task.Run(
-                () => _moduleDataService.GetInstalledModules().Concat(_moduleDataService.GetLegacyModules()).ToList(),
-                cancellationToken);
-            foreach (InstallableTrackingModule installedModule in installedModules)
-            {
-                if (!byId.TryGetValue(installedModule.ModuleId, out InstallableTrackingModule? remoteModule))
-                {
-                    installedModule.InstallationState = InstallState.Installed;
-                    ModuleInfos.Insert(0, installedModule);
-                }
-                else
-                {
-                    remoteModule.InstallationState = ModuleUpdates.IsUpdate(remoteModule, installedModule)
-                        ? InstallState.Outdated
-                        : InstallState.Installed;
-                    ModuleInfos.Move(ModuleInfos.IndexOf(remoteModule), 0);
-                }
             }
         }
         finally
         {
-            _suppressFilter = false;
-            _loading = false;
+            _replacing = false;
             ApplyFilter();
         }
     }

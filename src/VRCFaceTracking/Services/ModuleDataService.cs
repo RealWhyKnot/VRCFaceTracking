@@ -21,25 +21,33 @@ internal sealed partial class ModuleDataService : IModuleDataService
     private const string BaseUrl = "https://registry.vrcft.io/";
 
     public ModuleDataService(IIdentityService identityService, ILogger<ModuleDataService> logger)
+        : this(identityService, logger, HappyEyeballsHttp.CreateHttpClient())
     {
-        _identityService = identityService;
-        _logger = logger;
-        _httpClient = HappyEyeballsHttp.CreateHttpClient();
         _httpClient.BaseAddress = new Uri(BaseUrl);
     }
 
-    private async Task<IEnumerable<InstallableTrackingModule>> FetchAllModulesAsync(CancellationToken cancellationToken)
+    internal ModuleDataService(IIdentityService identityService, ILogger<ModuleDataService> logger, HttpClient httpClient)
+    {
+        _identityService = identityService;
+        _logger = logger;
+        _httpClient = httpClient;
+    }
+
+    private async Task<List<InstallableTrackingModule>> FetchAllModulesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            using HttpResponseMessage response = await _httpClient.GetAsync(new Uri("modules", UriKind.Relative), cancellationToken);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            using HttpResponseMessage response = await _httpClient.GetAsync(new Uri("modules", UriKind.Relative), timeout.Token);
             if (!response.IsSuccessStatusCode)
             {
                 return [];
             }
 
             string content = await response.Content.ReadAsStringAsync(cancellationToken);
-            return await JsonText.ToObjectAsync<List<InstallableTrackingModule>>(content, cancellationToken) ?? [];
+            List<InstallableTrackingModule?>? modules = await JsonText.ToObjectAsync<List<InstallableTrackingModule?>>(content, cancellationToken);
+            return modules == null ? [] : [.. modules.OfType<InstallableTrackingModule>()];
         }
         catch (Exception e) when (e is HttpRequestException or JsonException || (e is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
@@ -50,9 +58,19 @@ internal sealed partial class ModuleDataService : IModuleDataService
 
     public async Task<IEnumerable<InstallableTrackingModule>> GetRemoteModulesAsync(CancellationToken cancellationToken)
     {
-        _remoteModules ??= [.. await FetchAllModulesAsync(cancellationToken)];
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Volatile.Read(ref _remoteModules) is { } cached)
+        {
+            return cached;
+        }
 
-        return _remoteModules;
+        List<InstallableTrackingModule> modules = await FetchAllModulesAsync(cancellationToken);
+        if (modules.Count > 0)
+        {
+            Interlocked.CompareExchange(ref _remoteModules, modules, comparand: null);
+        }
+
+        return _remoteModules ?? modules;
     }
 
     public async Task IncrementDownloadsAsync(TrackingModuleMetadata moduleMetadata, CancellationToken cancellationToken)
@@ -91,7 +109,6 @@ internal sealed partial class ModuleDataService : IModuleDataService
             ModuleName = Path.GetFileNameWithoutExtension(moduleDll),
             ModuleDescription = "Legacy module",
             AuthorName = "Local",
-            ModulePageUrl = new Uri("file:///" + Path.GetDirectoryName(moduleDll)),
         });
     }
 
