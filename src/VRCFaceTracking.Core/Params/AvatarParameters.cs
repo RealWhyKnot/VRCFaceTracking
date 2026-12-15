@@ -1,6 +1,7 @@
 using System.Text;
 using VRCFaceTracking.Core.Contracts;
-using VRCFaceTracking.Core.Osc.DataTypes;
+using VRCFaceTracking.Core.Models.ParameterDefinition.FileBased;
+using VRCFaceTracking.Core.Osc.Query;
 using VRCFaceTracking.Core.Params.DataTypes;
 using VRCFaceTracking.Core.Services;
 
@@ -18,19 +19,61 @@ internal static class AvatarParameters
         .. TrackingOutput.HeadParameters,
     ];
 
-    private static readonly Lazy<HashSet<string>> LeftToVrchatNames = new(() =>
-        new HashSet<string>(
-            TrackingOutput.AllParameters.Where(parameter => !SentAlongsideNativeFaceTracking.Contains(parameter))
-                .SelectMany(parameter => parameter.GetParamNames())
-                .Select(name => name.paramName),
-            StringComparer.Ordinal));
+    private static readonly TrackingParameterNames Expressions = new(TrackingOutput.ExpressionParameters.Except(SentAlongsideNativeFaceTracking));
+    private static readonly TrackingParameterNames Legacy = new(TrackingOutput.LegacyParameters);
+    private static readonly TrackingParameterNames Additional = new(SentAlongsideNativeFaceTracking);
+
+    internal static AvatarParameterCounts Count(IReadOnlyList<IParameterDefinition> definitions)
+    {
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        var tracking = new HashSet<string>(StringComparer.Ordinal);
+        var legacy = new HashSet<string>(StringComparer.Ordinal);
+        foreach (IParameterDefinition definition in definitions)
+        {
+            string key = definition is AvatarConfigFileParameter ? definition.Name : definition.Address;
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            reported.Add(key);
+            if (!IsSendable(definition))
+            {
+                continue;
+            }
+
+            if (Expressions.Matches(definition) || Additional.Matches(definition))
+            {
+                tracking.Add(key);
+            }
+            else if (Legacy.Matches(definition))
+            {
+                legacy.Add(key);
+                tracking.Add(key);
+            }
+        }
+
+        return new AvatarParameterCounts(reported.Count, tracking.Count, legacy.Count);
+    }
 
     internal static AvatarParameterSnapshot? Current { get; private set; }
+
+    internal static void Clear()
+    {
+        lock (RoutingLock)
+        {
+            CurrentDefinitions = [];
+            Current = null;
+            Apply(CurrentDefinitions, fullFaceTracking: false, leftToVrchat: null);
+            ParameterSenderService.Clear();
+        }
+    }
 
     public static List<Parameter> Reset(IReadOnlyList<IParameterDefinition> offeredDefinitions, bool fullFaceTracking, List<string> leftToVrchat)
     {
         lock (RoutingLock)
         {
+            ParameterSenderService.Clear();
             CurrentDefinitions = [.. offeredDefinitions.Where(IsSendable)];
             List<Parameter> relevant = Apply(CurrentDefinitions, fullFaceTracking, leftToVrchat);
             Current = new AvatarParameterSnapshot(fullFaceTracking, relevant);
@@ -74,15 +117,16 @@ internal static class AvatarParameters
 
         if (gate && leftToVrchat != null)
         {
-            leftToVrchat.AddRange(definitions.Where(IsLeftToVrchat).Select(definition => definition.Name).Distinct(StringComparer.Ordinal));
+            leftToVrchat.AddRange(definitions.Where(IsFaceInput).Select(definition => definition.Name).Distinct(StringComparer.Ordinal));
         }
 
         return relevant;
     }
 
     private static bool IsSendable(IParameterDefinition definition) =>
-        definition.Address is ['/', ..] address && Encoding.UTF8.GetByteCount(address) <= MaxAddressBytes;
+        definition is not AvatarConfigFileParameter { Input: null } and not OscQueryParameterDefinition { CanReceive: false }
+        && definition.Address is ['/', ..] address && Encoding.UTF8.GetByteCount(address) <= MaxAddressBytes;
 
-    private static bool IsLeftToVrchat(IParameterDefinition definition) =>
-        ParameterDefinitionIndex.MatchesAnyName(definition.Address, LeftToVrchatNames.Value);
+    internal static bool IsFaceInput(IParameterDefinition definition) =>
+        Expressions.Matches(definition) || Legacy.Matches(definition);
 }

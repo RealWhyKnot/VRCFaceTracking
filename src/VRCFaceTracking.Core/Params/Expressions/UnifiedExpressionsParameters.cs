@@ -1,38 +1,15 @@
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Library;
-using VRCFaceTracking.Core.Osc.DataTypes;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Params.DataTypes;
-using VRCFaceTracking.Core.Params.Expressions.Legacy.Eye;
 using VRCFaceTracking.Core.Types;
 
 namespace VRCFaceTracking.Core.Params.Expressions;
 
 public static class UnifiedExpressionsParameters
 {
-    private static readonly Lazy<HashSet<string>> CachedEyeParameterNames = new(BuildEyeParameterNames);
-
-    private static HashSet<string> BuildEyeParameterNames()
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Parameter parameter in TrackingOutput.ExpressionParameters.Concat(EyeTrackingParams.ParameterList))
-        {
-            foreach ((string paramName, _) in parameter.GetParamNames())
-            {
-                names.Add(paramName);
-                if (paramName.EndsWith("Negative", StringComparison.Ordinal))
-                {
-                    names.Add(paramName[..^"Negative".Length]);
-                }
-            }
-        }
-
-        return names;
-    }
-
     private static bool HasAnyEyeParameter(IReadOnlyList<IParameterDefinition> definitions, bool checkOpenness)
     {
-        HashSet<string> names = CachedEyeParameterNames.Value;
         for (int i = 0; i < definitions.Count; i++)
         {
             IParameterDefinition def = definitions[i];
@@ -49,7 +26,7 @@ public static class UnifiedExpressionsParameters
                 continue;
             }
 
-            if (ParameterDefinitionIndex.MatchesAnyName(def.Address, names))
+            if (AvatarParameters.IsFaceInput(def))
             {
                 return true;
             }

@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Models.ParameterDefinition.FileBased;
 using VRCFaceTracking.Core.Params;
-using VRCFaceTracking.Core.Services;
 
 namespace VRCFaceTracking.Core;
 
@@ -48,10 +47,8 @@ public sealed partial class AvatarConfigParser
         if (!skipParams)
         {
             LogParsingConfigFileAvatar(_logger, avatarConfig.Name);
-            ParameterSenderService.Clear();
-            IReadOnlyList<IParameterDefinition> parameters = [.. avatarConfig.ConfigParameters.Where(param => param.Input != null)];
             var leftToVrchat = new List<string>();
-            paramList.AddRange(AvatarParameters.Reset(parameters, fullFaceTracking, leftToVrchat));
+            paramList.AddRange(AvatarParameters.Reset(avatarConfig.Parameters, fullFaceTracking, leftToVrchat));
             if (leftToVrchat.Count > 0 && _logger.IsEnabled(LogLevel.Information))
             {
                 string driven = string.Join(", ", leftToVrchat);

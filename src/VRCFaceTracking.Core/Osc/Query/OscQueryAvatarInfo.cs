@@ -23,7 +23,7 @@ public sealed class OscQueryAvatarInfo : IAvatarInfo
 
     public bool FullFaceTracking
     {
-        get;
+        get; internal set;
     }
 
     public OscQueryAvatarInfo(OscQueryNode rootNode)
@@ -49,21 +49,21 @@ public sealed class OscQueryAvatarInfo : IAvatarInfo
         var definitions = new List<IParameterDefinition>();
         if (parameters is { Contents: { } entries })
         {
-            CollectParameters(entries, definitions);
+            CollectParameters(entries, definitions, new HashSet<string>(StringComparer.Ordinal));
         }
 
         Parameters = definitions;
     }
 
-    private static void CollectParameters(IReadOnlyDictionary<string, OscQueryNode> entries, List<IParameterDefinition> definitions)
+    private static void CollectParameters(IReadOnlyDictionary<string, OscQueryNode> entries, List<IParameterDefinition> definitions, HashSet<string> paths)
     {
         foreach (OscQueryNode? node in entries.Values)
         {
             if (node?.Contents is { } contents)
             {
-                CollectParameters(contents, definitions);
+                CollectParameters(contents, definitions, paths);
             }
-            else if (node != null && OscQueryParameterDefinition.TryCreate(node, out OscQueryParameterDefinition? definition))
+            else if (node != null && OscQueryParameterDefinition.TryCreate(node, out OscQueryParameterDefinition? definition) && paths.Add(definition.Address))
             {
                 definitions.Add(definition);
             }

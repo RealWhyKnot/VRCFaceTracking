@@ -13,7 +13,7 @@ public sealed partial class OscQueryConfigParser : IDisposable
     private readonly ILogger<OscQueryConfigParser> _parserLogger;
     private readonly AvatarConfigParser _configParser;
     private readonly MulticastDnsService _multicastDnsService;
-    private readonly HttpClient _httpClient = new();
+    private readonly HttpClient _httpClient = new() { Timeout = TimeSpan.FromSeconds(4) };
     private int _notReadyLogged;
 
     public OscQueryConfigParser(
@@ -30,38 +30,41 @@ public sealed partial class OscQueryConfigParser : IDisposable
 
     public void NotifyAvatarChanged() => Volatile.Write(ref _notReadyLogged, 0);
 
-    public async Task<(IAvatarInfo avatarInfo, List<Parameter> relevantParameters)?> ParseAvatarAsync(CancellationToken cancellationToken) =>
-        (await LoadAvatarAsync(cancellationToken).ConfigureAwait(false)).Avatar;
+    public async Task<(IAvatarInfo avatarInfo, List<Parameter> relevantParameters)?> ParseAvatarAsync(CancellationToken cancellationToken)
+    {
+        if (_multicastDnsService.VrchatClientEndpoint is not { } endpoint)
+        {
+            return null;
+        }
 
-    internal async Task<OscQueryLoadResult> LoadAvatarAsync(CancellationToken cancellationToken)
+        IAvatarInfo? info = await LoadAvatarAsync(endpoint, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return info != null && endpoint.Equals(_multicastDnsService.VrchatClientEndpoint)
+            ? (info, AvatarParameters.Reset(info.Parameters, info.FullFaceTracking, []))
+            : null;
+    }
+
+    internal async Task<IAvatarInfo?> LoadAvatarAsync(IPEndPoint endpoint, CancellationToken cancellationToken)
     {
         try
         {
-            if (_multicastDnsService.VrchatClientEndpoint == null)
-            {
-                return new OscQueryLoadResult(Avatar: null, NotFound: false);
-            }
-
-            var httpEndpoint = new Uri("http://" + _multicastDnsService.VrchatClientEndpoint + "/avatar");
+            var httpEndpoint = new Uri("http://" + endpoint + "/avatar");
             OscQueryNode avatarConfig = await OscQueryAvatarReader.ReadAsync(_httpClient, httpEndpoint, cancellationToken).ConfigureAwait(false);
-            LogAvatarConfig(_parserLogger, avatarConfig);
-            var avatarInfo = new OscQueryAvatarInfo(avatarConfig);
-
-            var leftToVrchat = new List<string>();
-            List<Parameter> paramList = AvatarParameters.Reset(avatarInfo.Parameters, avatarInfo.FullFaceTracking, leftToVrchat);
-            if (leftToVrchat.Count > 0 && _parserLogger.IsEnabled(LogLevel.Information))
+            if (avatarConfig.Contents is not { } contents
+                || !contents.TryGetValue("change", out OscQueryNode? change) || change?.Value is not [string id, ..] || string.IsNullOrWhiteSpace(id)
+                || !contents.TryGetValue("parameters", out OscQueryNode? parameters) || parameters?.Contents == null)
             {
-                string driven = string.Join(", ", leftToVrchat);
-                LogAvatarUsesVRChatFaceTracking(_parserLogger, avatarInfo.Id, leftToVrchat.Count, driven);
+                return null;
             }
 
+            var avatarInfo = new OscQueryAvatarInfo(avatarConfig);
             if (string.Equals(avatarInfo.Name, OscQueryAvatarInfo.UnknownName, StringComparison.Ordinal))
             {
                 await ResolveNameFromConfigFileAsync(avatarInfo, cancellationToken).ConfigureAwait(false);
             }
 
             Volatile.Write(ref _notReadyLogged, 0);
-            return new OscQueryLoadResult(Avatar: (avatarInfo, paramList), NotFound: false);
+            return avatarInfo;
         }
         catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound)
         {
@@ -70,14 +73,14 @@ public sealed partial class OscQueryConfigParser : IDisposable
                 LogAvatarConfigNotReady(_parserLogger);
             }
 
-            LogAvatarConfigNotReadyDetail(_parserLogger, _multicastDnsService.VrchatClientEndpoint, e.Message);
-            return new OscQueryLoadResult(Avatar: null, NotFound: true);
+            LogAvatarConfigNotReadyDetail(_parserLogger, endpoint, e.Message);
+            return null;
         }
         catch (Exception e) when (e is HttpRequestException or JsonException or IOException or UnauthorizedAccessException
                                   || (e is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            LogFailedParseOSCQueryAvatarConfig(_parserLogger, e, _multicastDnsService.VrchatClientEndpoint);
-            return new OscQueryLoadResult(Avatar: null, NotFound: false);
+            LogFailedParseOSCQueryAvatarConfig(_parserLogger, e, endpoint);
+            return null;
         }
     }
 
@@ -98,12 +101,9 @@ public sealed partial class OscQueryConfigParser : IDisposable
         }
         else
         {
-            LogOddAttemptFindLegacyOsc(_parserLogger);
+            LogAvatarNameUnavailable(_parserLogger);
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Avatar {AvatarId} uses VRChat face tracking. Not sending {Count} parameters VRChat drives: {Parameters}")]
-    private static partial void LogAvatarUsesVRChatFaceTracking(ILogger logger, string avatarId, int count, string parameters);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Attempting to resolve avatar config file for {AvatarInfoId}")]
     private static partial void LogAttemptingResolveAvatarConfigFile(ILogger logger, string avatarInfoId);
@@ -111,8 +111,8 @@ public sealed partial class OscQueryConfigParser : IDisposable
     [LoggerMessage(Level = LogLevel.Information, Message = "Successfully found config containing avatar name {AvatarInfoName}")]
     private static partial void LogSuccessfullyFoundConfigContainingAvatar(ILogger logger, string avatarInfoName);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Odd. Our attempt to find the legacy osc config json for this avatar failed.")]
-    private static partial void LogOddAttemptFindLegacyOsc(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "No local avatar name available.")]
+    private static partial void LogAvatarNameUnavailable(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Avatar OSCQuery config not ready yet")]
     private static partial void LogAvatarConfigNotReady(ILogger logger);
@@ -122,7 +122,4 @@ public sealed partial class OscQueryConfigParser : IDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to parse OSCQuery avatar config from {Endpoint}")]
     private static partial void LogFailedParseOSCQueryAvatarConfig(ILogger logger, Exception exception, IPEndPoint? endpoint);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "{Config}")]
-    private static partial void LogAvatarConfig(ILogger logger, OscQueryNode config);
 }

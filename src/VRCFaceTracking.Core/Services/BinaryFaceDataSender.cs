@@ -47,7 +47,7 @@ public sealed partial class BinaryFaceDataSender : IHostedService
         }
         else
         {
-            LogAvatarDoesnUseVRChatFace(_logger, avatar?.Id, NativeFaceBlob.Address);
+            LogStoppedFaceTracking(_logger, NativeFaceBlob.Address);
         }
     }
 
@@ -89,6 +89,6 @@ public sealed partial class BinaryFaceDataSender : IHostedService
     [LoggerMessage(Level = LogLevel.Information, Message = "Avatar {AvatarId} uses VRChat face tracking. Sending face data to {Address}")]
     private static partial void LogAvatarUsesVRChatFaceTracking(ILogger logger, string avatarId, string address);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Avatar {AvatarId} doesn't use VRChat face tracking. Stopped sending to {Address}")]
-    private static partial void LogAvatarDoesnUseVRChatFace(ILogger logger, string? avatarId, string address);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stopped sending face data to {Address}")]
+    private static partial void LogStoppedFaceTracking(ILogger logger, string address);
 }
