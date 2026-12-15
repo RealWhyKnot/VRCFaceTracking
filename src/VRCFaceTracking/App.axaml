@@ -9,10 +9,6 @@
     <Application.Resources>
         <helpers:LogLevelBrushConverter x:Key="LogLevelBrushConverter" />
 
-        <helpers:IsLocalTestAvatarConverter   x:Key="IsLocalTestAvatarConverter" />
-        <helpers:LegacyParameterCountConverter x:Key="LegacyParameterCountConverter" />
-        <helpers:HasLegacyParametersConverter  x:Key="HasLegacyParametersConverter" />
-
         <helpers:StreamToBitmapConverter x:Key="StreamToBitmapConverter" />
         <helpers:HasModuleImagesConverter x:Key="HasModuleImagesConverter" />
         <helpers:InstallStateToTextConverter x:Key="InstallStateToTextConverter" />

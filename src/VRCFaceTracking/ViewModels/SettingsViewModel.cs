@@ -290,15 +290,7 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
 
     public void RefreshExternalOsc()
     {
-        ExternalOscStatus status = _externalOsc.Status;
-        string text = status.State switch
-        {
-            ExternalOscState.Listening => TrackingText.Format(Strings.Resources.ExternalOsc_Listening, _externalOsc.Settings.Port),
-            ExternalOscState.Receiving => TrackingText.Format(Strings.Resources.ExternalOsc_Receiving, status.PacketsPerSecond),
-            ExternalOscState.Error => DescribeError(status.LastError),
-            ExternalOscState.Disabled => string.Empty,
-            _ => string.Empty,
-        };
+        string text = TrackingText.Describe(_externalOsc);
         if (string.Equals(text, ExternalOscStatusText, StringComparison.Ordinal))
         {
             return;
@@ -312,14 +304,6 @@ internal sealed partial class SettingsViewModel : ObservableRecipient
             OnPropertyChanged(nameof(HasExternalOscStatus));
         }
     }
-
-    private static string DescribeError(string? error) => error switch
-    {
-        nameof(ExternalOscPortCheck.Conflicting) => Strings.Resources.ExternalOsc_PortConflict,
-        nameof(ExternalOscPortCheck.OutOfRange) => Strings.Resources.Settings_Port_Error,
-        nameof(System.Net.Sockets.SocketError.AddressAlreadyInUse) => Strings.Resources.ExternalOsc_PortInUse,
-        _ => Strings.Resources.ExternalOsc_Unavailable,
-    };
 
     private string? ApplyExternalPort(string text)
     {

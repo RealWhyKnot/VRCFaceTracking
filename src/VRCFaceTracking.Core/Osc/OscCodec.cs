@@ -42,9 +42,17 @@ public static partial class OscCodec
     internal static bool TryReadFirstValue(ReadOnlySpan<byte> datagram, Span<char> addressBuffer, out int addressLength, out OscValue firstValue)
     {
         addressLength = 0;
+        return TryReadPayload(datagram, out ReadOnlySpan<byte> address, out firstValue)
+            && Encoding.UTF8.TryGetChars(address, addressBuffer, out addressLength);
+    }
+
+    internal static bool IsMessage(ReadOnlySpan<byte> datagram) => TryReadPayload(datagram, out _, out _);
+
+    private static bool TryReadPayload(ReadOnlySpan<byte> datagram, out ReadOnlySpan<byte> addressBytes, out OscValue firstValue)
+    {
         firstValue = default;
         int pos = 0;
-        if (!TryReadNullTerminatedSpan(datagram, ref pos, out ReadOnlySpan<byte> addressBytes)
+        if (!TryReadNullTerminatedSpan(datagram, ref pos, out addressBytes)
             || addressBytes.IsEmpty
             || addressBytes[0] != (byte)'/'
             || !TryReadNullTerminatedSpan(datagram, ref pos, out ReadOnlySpan<byte> tagBytes)
@@ -56,7 +64,7 @@ public static partial class OscCodec
 
         if (tagBytes.Length == 2 && tagBytes[1] == (byte)'f')
         {
-            if (pos + 4 > datagram.Length || !Encoding.UTF8.TryGetChars(addressBytes, addressBuffer, out addressLength))
+            if (pos + 4 > datagram.Length)
             {
                 return false;
             }
@@ -85,10 +93,10 @@ public static partial class OscCodec
             }
         }
 
-        return Encoding.UTF8.TryGetChars(addressBytes, addressBuffer, out addressLength);
+        return true;
     }
 
-    private static bool TryReadNullTerminatedSpan(ReadOnlySpan<byte> datagram, ref int pos, out ReadOnlySpan<byte> value)
+    private static bool TryReadNullTerminatedSpan(ReadOnlySpan<byte> datagram, scoped ref int pos, out ReadOnlySpan<byte> value)
     {
         value = default;
         if (pos >= datagram.Length)

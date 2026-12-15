@@ -5,6 +5,7 @@
     xmlns:s="using:VRCFaceTracking.Strings"
     xmlns:vm="using:VRCFaceTracking.ViewModels"
     xmlns:h="using:VRCFaceTracking.Helpers"
+    xmlns:services="clr-namespace:VRCFaceTracking.Core.Services;assembly=VRCFaceTracking.Core"
     xmlns:model="clr-namespace:VRCFaceTracking.Core.Library;assembly=VRCFaceTracking.Core"
     x:DataType="vm:MainViewModel"
     x:Class="VRCFaceTracking.Views.MainPage">
@@ -59,23 +60,28 @@
     </UserControl.DataTemplates>
 
     <ScrollViewer>
-        <StackPanel Classes="page-stack">
+        <StackPanel Classes="page-stack" Grid.IsSharedSizeScope="True">
             <TextBlock Classes="page-title" Text="{x:Static s:Resources.Shell_Main_Content}" />
 
             <ui:InfoBar
-                IsVisible="{Binding NoModulesInstalled, Mode=OneWay}"
                 IsOpen="True"
                 IsClosable="False"
-                Severity="Warning"
-                Title="{x:Static s:Resources.no_modules_installed_warning_Title}"
-                Message="{x:Static s:Resources.no_modules_installed_warning_Description}" />
+                Severity="Informational"
+                Title="{Binding InputNoticeTitle}"
+                Message="{Binding InputNoticeMessage}">
+                <ui:InfoBar.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="NoModulesInstalled" />
+                        <Binding Path="!Tracking.HasSource" />
+                    </MultiBinding>
+                </ui:InfoBar.IsVisible>
+            </ui:InfoBar>
 
             <Border Classes="card tracking-card">
                 <StackPanel DataContext="{Binding Tracking}" x:DataType="vm:HomeTrackingViewModel">
                     <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto">
                         <StackPanel Grid.Column="0" Classes="tracking-label">
                             <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.HomeTracking_Title}" />
-                            <TextBlock Classes="tracking-card-description" Text="{x:Static s:Resources.HomeTracking_Description}" />
                             <TextBlock Classes="tracking-card-description" Text="{Binding GapText}" IsVisible="{Binding HasGap}" />
                             <TextBlock Classes="tracking-card-description" Text="{Binding ExternalTrackerText}" IsVisible="{Binding HasExternalTracker}" />
                         </StackPanel>
@@ -179,16 +185,17 @@
                                     </ItemsControl>
 
                                     <StackPanel Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center" Spacing="4">
-                                        <TextBlock Classes="title" FontSize="16" Text="{Binding Name, Mode=OneWay}" />
-                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Classes="title" FontSize="16" Text="{Binding Name, Mode=OneWay}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                        <WrapPanel ItemSpacing="12" LineSpacing="4">
                                             <TextBlock Text="{x:Static s:Resources.EyeTrackingActive_Text}" Classes="caption"
                                                        IsVisible="{Binding UsingEye, Mode=OneWay}" />
                                             <TextBlock Text="{x:Static s:Resources.FaceTrackingActive_Text}" Classes="caption"
                                                        IsVisible="{Binding UsingExpression, Mode=OneWay}" />
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Crashed, Mode=OneWay}">
+                                        </WrapPanel>
+                                        <StackPanel Spacing="4" IsVisible="{Binding Crashed, Mode=OneWay}">
                                             <TextBlock Classes="value" Foreground="{DynamicResource SystemFillColorCriticalBrush}" Text="{x:Static s:Resources.ModuleCrashedText}" />
-                                            <TextBlock Classes="caption" Text="{Binding CrashDescription, Mode=OneWay}" />
+                                            <TextBlock Classes="caption" Text="{Binding CrashDescription, Mode=OneWay}" TextWrapping="Wrap" MaxLines="3"
+                                                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding CrashDescription}" />
                                         </StackPanel>
                                     </StackPanel>
 
@@ -198,6 +205,7 @@
                                                 Click="RestartModules_OnClick" />
                                         <ToggleSwitch
                                             IsChecked="{Binding Active, Mode=TwoWay}"
+                                            IsVisible="{Binding !IsPlaceholder}"
                                             VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Grid>
@@ -242,71 +250,65 @@
 
             <TextBlock Classes="section-header" Margin="0" Text="{x:Static s:Resources.StatusSectionHeader}" />
             <Border Classes="card">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="Wifi4" FontSize="24" VerticalAlignment="Center" />
-                        <StackPanel Spacing="3" VerticalAlignment="Center">
-                            <TextBlock Classes="title" Text="{x:Static s:Resources.OSCStatus_Text}" />
-                            <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding ConnectionText}" />
-                        </StackPanel>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <ui:SymbolIcon Symbol="Wifi4" FontSize="24" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Classes="title" Text="{x:Static s:Resources.OSCStatus_Text}" />
+                        <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding ConnectionText}" />
                     </StackPanel>
-
-                    <StackPanel Grid.Column="2" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4">
-                        <StackPanel Classes="metric">
-                            <TextBlock Classes="value" Text="{Binding MessagesInPerSec, Mode=OneWay}" />
-                            <TextBlock Classes="caption" Text="{x:Static s:Resources.msIncoming_Text}" />
-                        </StackPanel>
-                        <StackPanel Classes="metric">
-                            <TextBlock Classes="value" Text="{Binding MessagesOutPerSec, Mode=OneWay}" />
-                            <TextBlock Classes="caption" Text="{x:Static s:Resources.msOutgoing_Text}" />
-                        </StackPanel>
-                    </StackPanel>
+                    <Grid Grid.Column="2" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="4" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="MetricLabel" />
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="MetricValue" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Classes="caption" Text="{x:Static s:Resources.msIncoming_Text}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" TextAlignment="Right" Text="{Binding MessagesInPerSec}" />
+                        <TextBlock Grid.Row="1" Classes="caption" Text="{x:Static s:Resources.msOutgoing_Text}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" TextAlignment="Right" Text="{Binding MessagesOutPerSec}" />
+                    </Grid>
                 </Grid>
             </Border>
-            <Border Classes="card">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="Contact" FontSize="24" VerticalAlignment="Center" />
-                        <StackPanel Spacing="3" VerticalAlignment="Center">
-                            <TextBlock Classes="title" Text="{Binding ParameterOutputService.AvatarInfo.Name, Mode=OneWay}" />
-                            <TextBlock Classes="caption" Text="{Binding ParameterOutputService.AvatarInfo.Id, Mode=OneWay}" />
-                            <StackPanel Orientation="Horizontal" Spacing="6"
-                                        IsVisible="{Binding ParameterOutputService.AvatarInfo.Id, Mode=OneWay, Converter={StaticResource IsLocalTestAvatarConverter}}">
-                                <Ellipse Width="8" Height="8" Fill="{DynamicResource SystemFillColorCriticalBrush}" VerticalAlignment="Center" />
-                                <TextBlock Classes="caption" VerticalAlignment="Center"
-                                           Text="{x:Static s:Resources.LocalTestAvatar_Text}"
-                                           ToolTip.Tip="{x:Static s:Resources.LocalTestAvatarTooltip_Content}" />
-                            </StackPanel>
+            <Border Classes="card" DataContext="{Binding ParameterOutputService.Avatar}">
+                <Grid x:DataType="services:AvatarStatus" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                    <ui:SymbolIcon Symbol="Contact" FontSize="24" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Classes="title" VerticalAlignment="Center"
+                               IsVisible="{Binding !IsLoaded}" Text="{x:Static s:Resources.HomeAvatar_Waiting}" />
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center" IsVisible="{Binding IsLoaded}">
+                        <TextBlock Classes="title" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                   IsVisible="{Binding HasName}" Text="{Binding Info.Name}">
+                            <ToolTip.Tip>
+                                <StackPanel MaxWidth="400" Spacing="4">
+                                    <TextBlock Text="{Binding Info.Name}" TextWrapping="Wrap" MaxLines="5" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Classes="caption" Text="{Binding Info.Id}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ToolTip.Tip>
+                        </TextBlock>
+                        <TextBlock Classes="title" IsVisible="{Binding !HasName}" Text="{x:Static s:Resources.HomeAvatar_Unnamed}"
+                                   ToolTip.Tip="{Binding Info.Id}" />
+                        <TextBlock Classes="caption" IsVisible="{Binding Info.FullFaceTracking}" Text="{x:Static s:Resources.HomeAvatar_Native}" />
+                        <TextBlock Classes="caption" IsVisible="{Binding !Info.FullFaceTracking}" Text="{x:Static s:Resources.HomeAvatar_Osc}" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsLocal}">
+                            <Ellipse Width="8" Height="8" Fill="{DynamicResource SystemFillColorCriticalBrush}" VerticalAlignment="Center" />
+                            <TextBlock Classes="caption" VerticalAlignment="Center" Text="{x:Static s:Resources.LocalTestAvatar_Text}"
+                                       ToolTip.Tip="{x:Static s:Resources.LocalTestAvatarTooltip_Content}" />
                         </StackPanel>
                     </StackPanel>
-
-                    <StackPanel Grid.Column="2" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="4">
-                        <StackPanel Classes="metric">
-                            <TextBlock Classes="value" Text="{Binding ParameterOutputService.AvatarParameters.Count, Mode=OneWay}" />
-                            <TextBlock Classes="caption" Text="{x:Static s:Resources.Parameters_Text}" />
-                        </StackPanel>
-                        <StackPanel Classes="metric"
-                                    IsVisible="{Binding ParameterOutputService.AvatarParameters, Mode=OneWay, Converter={StaticResource HasLegacyParametersConverter}}">
-                            <Ellipse Width="8" Height="8" Fill="{DynamicResource SystemFillColorAttentionBrush}" VerticalAlignment="Center" />
-                            <TextBlock Classes="value" Text="{Binding ParameterOutputService.AvatarParameters, Mode=OneWay, Converter={StaticResource LegacyParameterCountConverter}}" />
-                            <TextBlock Classes="caption" Text="{x:Static s:Resources.LegacyParameters_Text}" />
-                        </StackPanel>
-                    </StackPanel>
+                    <Grid Grid.Column="2" IsVisible="{Binding IsLoaded}" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="4" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="MetricLabel" />
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="MetricValue" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Row="0" Classes="caption" Text="{x:Static s:Resources.Parameters_Text}"
+                                   ToolTip.Tip="{x:Static s:Resources.HomeAvatar_TotalTip}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Classes="value" TextAlignment="Right" Text="{Binding Counts.Total}" />
+                        <TextBlock Grid.Row="1" Classes="caption" Text="{x:Static s:Resources.HomeAvatar_Tracking}"
+                                   ToolTip.Tip="{x:Static s:Resources.HomeAvatar_TrackingTip}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Classes="value" TextAlignment="Right" Text="{Binding Counts.Tracking}" />
+                        <TextBlock Grid.Row="2" Classes="caption" Text="{x:Static s:Resources.LegacyParameters_Text}" IsVisible="{Binding Counts.HasLegacy}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Classes="value" TextAlignment="Right" Text="{Binding Counts.Legacy}" IsVisible="{Binding Counts.HasLegacy}" />
+                    </Grid>
                 </Grid>
             </Border>
-
         </StackPanel>
     </ScrollViewer>
 </UserControl>

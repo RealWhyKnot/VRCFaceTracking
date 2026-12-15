@@ -1,5 +1,6 @@
 using System.Globalization;
 using VRCFaceTracking.Core.Params.Data;
+using VRCFaceTracking.Core.Services;
 using VRCFaceTracking.Strings;
 using VRCFaceTracking.ViewModels;
 
@@ -26,13 +27,29 @@ internal static class TrackingText
             : when.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
     }
 
+    public static string Describe(ExternalOscInputService input)
+    {
+        ExternalOscStatus status = input.Status;
+        return status.State switch
+        {
+            ExternalOscState.Listening => Format(Resources.ExternalOsc_Listening, input.Settings.Port),
+            ExternalOscState.Receiving => Format(Resources.ExternalOsc_Receiving, status.PacketsPerSecond),
+            ExternalOscState.Error => DescribeError(status.LastError),
+            ExternalOscState.Disabled => string.Empty,
+            _ => string.Empty,
+        };
+    }
+
+    private static string DescribeError(string? error) => error switch
+    {
+        nameof(ExternalOscPortCheck.Conflicting) => Resources.ExternalOsc_PortConflict,
+        nameof(ExternalOscPortCheck.OutOfRange) => Resources.Settings_Port_Error,
+        nameof(System.Net.Sockets.SocketError.AddressAlreadyInUse) => Resources.ExternalOsc_PortInUse,
+        _ => Resources.ExternalOsc_Unavailable,
+    };
+
     public static (string Text, ChipKind Kind) Describe(TrackingActivity activity)
     {
-        if (activity.VrChatNativeFaceTrackingActive)
-        {
-            return (Resources.HomeActivity_PausedForVrChat, ChipKind.Neutral);
-        }
-
         return activity.State switch
         {
             TrackingActivityState.Active => (Resources.HomeActivity_Tracking, ChipKind.Success),
