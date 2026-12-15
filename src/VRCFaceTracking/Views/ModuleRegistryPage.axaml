@@ -3,14 +3,25 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="using:FluentAvalonia.UI.Controls"
     xmlns:s="using:VRCFaceTracking.Strings"
+    xmlns:helpers="using:VRCFaceTracking.Helpers"
     xmlns:vm="using:VRCFaceTracking.ViewModels"
     xmlns:models="clr-namespace:VRCFaceTracking.Core.Models;assembly=VRCFaceTracking.Core"
     x:DataType="vm:ModuleRegistryViewModel"
     x:Class="VRCFaceTracking.Views.ModuleRegistryPage">
 
-    <Grid ColumnDefinitions="1*,3*">
-
-        <Grid Grid.Column="0" RowDefinitions="Auto,*" Margin="0,0,10,0" MinWidth="260" MaxWidth="380">
+    <Grid RowDefinitions="Auto,Auto,*" ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" MinWidth="286" MaxWidth="380" />
+            <ColumnDefinition Width="5*" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="12" Margin="0,0,0,10"
+                    IsVisible="{Binding RegistryUnavailable}">
+            <TextBlock Classes="caption" VerticalAlignment="Center" Text="{x:Static s:Resources.ModuleRegistry_Offline}" />
+            <Button Content="{x:Static s:Resources.ModuleRegistry_Retry}" Click="Retry_Click" IsEnabled="{Binding CanInteract}" />
+        </StackPanel>
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Classes="caption" Margin="0,0,0,10"
+                   Text="{Binding ActionMessage}" IsVisible="{Binding ActionMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" IsEnabled="{Binding !IsBusy}">
 
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
                 <Border Grid.Column="0" Height="32" Classes="card" Padding="10,0">
@@ -29,7 +40,9 @@
                 </Border>
 
                 <Button Grid.Column="1"
-                        Click="Button_OnClick"
+                        Click="InstallZip_Click"
+                        IsEnabled="{Binding CanInteract}"
+                        AutomationProperties.Name="{x:Static s:Resources.InstallFromZipTooltip}"
                         ToolTip.Tip="{x:Static s:Resources.InstallFromZipTooltip}"
                         Width="32" Height="32"
                         Margin="6,0,0,0"
@@ -42,28 +55,29 @@
                 </Button>
             </Grid>
 
-            <Border Grid.Row="1" Classes="card" Padding="0">
+            <Border Grid.Row="1" Classes="card" Padding="0" IsVisible="{Binding HasResults}">
                 <ListBox Classes="module-list"
                     ItemsSource="{Binding FilteredModuleInfos, Mode=OneWay}"
-                    SelectedItem="{Binding Selected}"
-                    SelectionChanged="ModuleSelection_Click"
+                    SelectedItem="{Binding Selected, Mode=TwoWay}"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                     ScrollViewer.VerticalScrollBarVisibility="Auto">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="models:InstallableTrackingModule">
-                            <Grid MinHeight="56" Margin="4,2">
+                            <Grid MinHeight="56" Margin="6,2">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                                     <TextBlock Classes="title"
-                                               Text="{Binding ModuleName}"
+                                               Text="{Binding ModuleName}" ToolTip.Tip="{Binding ModuleName}"
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock Classes="caption"
-                                               Text="{Binding AuthorName}"
+                                               Text="{Binding AuthorName}" ToolTip.Tip="{Binding AuthorName}"
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <Border Grid.Column="1" Classes="state-badge"
+                                        IsVisible="{Binding InstallationState, Converter={x:Static helpers:InstallStateToTextConverter.ShowBadge}}"
                                         Background="{Binding InstallationState, Mode=OneWay, Converter={StaticResource InstallStateToBrushConverter}}">
                                     <TextBlock Classes="value" Text="{Binding InstallationState, Mode=OneWay, Converter={StaticResource InstallStateToTextConverter}}" />
                                 </Border>
@@ -74,46 +88,56 @@
             </Border>
         </Grid>
 
-        <Grid Grid.Column="1">
+        <StackPanel Grid.Row="2" Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Spacing="10" IsVisible="{Binding !HasResults}">
+            <TextBlock Classes="caption" Text="{Binding SelectionHint}" TextAlignment="Center" />
+            <Button HorizontalAlignment="Center" Click="ClearSearch_Click" IsVisible="{Binding CanClearSearch}"
+                    Content="{x:Static s:Resources.ModuleRegistry_ClearSearch}" />
+        </StackPanel>
+        <Grid Grid.Row="2" Grid.Column="1" IsVisible="{Binding HasResults}">
             <TextBlock
                 IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
-                Opacity="0.5"
-                FontSize="16"
-                Text="{x:Static s:Resources.ModuleRegistry_NoSelection_Text}" />
+                Classes="caption" TextAlignment="Center" TextWrapping="Wrap"
+                Text="{Binding SelectionHint}" />
 
             <Border
                 IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}"
                 Classes="card"
+                VerticalAlignment="Top"
                 Padding="0">
                 <ScrollViewer Padding="20">
                     <StackPanel Spacing="14" DataContext="{Binding Selected}">
 
-                        <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                            <StackPanel Spacing="4">
-                                <TextBlock FontSize="22" FontWeight="Bold" Text="{Binding ModuleName}" />
-                                <TextBlock FontSize="13" Opacity="0.6" Text="{Binding AuthorName}" />
-                            </StackPanel>
+                        <StackPanel Spacing="4">
+                            <TextBlock Classes="page-title" Text="{Binding ModuleName}" TextWrapping="Wrap"
+                                       TextTrimming="CharacterEllipsis" MaxLines="3" ToolTip.Tip="{Binding ModuleName}" />
+                            <TextBlock Classes="caption" Text="{Binding AuthorName}" TextWrapping="Wrap"
+                                       TextTrimming="CharacterEllipsis" MaxLines="2" ToolTip.Tip="{Binding AuthorName}" />
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <WrapPanel ItemSpacing="8" LineSpacing="6">
                             <Button
                                 Classes="accent"
                                 Click="InstallButton_Click"
                                 IsVisible="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).CanInstall}"
-                                IsEnabled="{Binding !$parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).IsBusy}"
+                                IsEnabled="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).CanInteract}"
                                 Content="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).InstallButtonText}" />
                             <Button
                                 Click="UninstallButton_Click"
                                 IsVisible="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).CanUninstall}"
-                                IsEnabled="{Binding !$parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).IsBusy}"
+                                IsEnabled="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).CanInteract}"
                                 Content="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).UninstallButtonText}" />
-                        </StackPanel>
+                            <Button Content="{x:Static s:Resources.OutputOpenFolderButtonContent}"
+                                    ToolTip.Tip="{Binding AssemblyLoadPath}" Click="OpenModuleFolder_Click"
+                                    IsVisible="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).IsLegacyModule}" />
+                        </WrapPanel>
 
-                        <Separator />
+                        <Separator IsVisible="{Binding !$parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).IsLegacyModule}" />
 
-                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8" VerticalAlignment="Top">
+                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="16" RowSpacing="8" VerticalAlignment="Top"
+                              IsVisible="{Binding !$parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).IsLegacyModule}">
 
                             <TextBlock Grid.Row="0" Grid.Column="0" Classes="detail-label" Text="{x:Static s:Resources.Version_Text}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Version}" TextWrapping="Wrap" />
@@ -124,11 +148,12 @@
                             <TextBlock Grid.Row="2" Grid.Column="0" Classes="detail-label" Text="{x:Static s:Resources.LastUpdated_Text}" />
                             <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding LastUpdated, StringFormat='{}{0:d}'}" />
 
-                            <TextBlock Grid.Row="3" Grid.Column="0" Classes="detail-label" Text="{x:Static s:Resources.ModulePage_Text}" />
-                            <HyperlinkButton Grid.Row="3" Grid.Column="1"
-                                    Padding="0"
-                                    Content="{Binding ModulePageUrl.OriginalString}"
-                                    Click="OpenModulePage_Click" />
+                            <TextBlock Grid.Row="3" Classes="detail-label" VerticalAlignment="Center" Text="{x:Static s:Resources.ModulePage_Text}"
+                                       IsVisible="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).ShowModulePage}" />
+                            <HyperlinkButton Grid.Row="3" Grid.Column="1" Padding="0" HorizontalAlignment="Left" Height="{StaticResource ControlHeight}"
+                                             IsVisible="{Binding $parent[UserControl].((vm:ModuleRegistryViewModel)DataContext).ShowModulePage}"
+                                             Content="{x:Static s:Resources.ModuleRegistry_OpenPage}" ToolTip.Tip="{Binding ModulePageUrl}"
+                                             Click="OpenModulePage_Click" />
 
                             <TextBlock Grid.Row="4" Grid.Column="0" Classes="detail-label" Text="{x:Static s:Resources.Description_Text}" />
                             <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ModuleDescription}" TextWrapping="Wrap" />

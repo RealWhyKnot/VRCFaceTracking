@@ -27,95 +27,170 @@ internal sealed partial class ModuleRegistryPage : UserControl, INotifyNavigated
         _logger = Ioc.Default.GetRequiredService<ILoggerFactory>().CreateLogger<ModuleRegistryPage>();
     }
 
-    public void OnNavigatedTo() => _ = ViewModel.LoadModulesAsync(CancellationToken.None);
+    public void OnNavigatedTo()
+    {
+        if (ViewModel.CanInteract)
+        {
+            ViewModel.ActionMessage = string.Empty;
+            _ = ViewModel.LoadModulesAsync(CancellationToken.None);
+        }
+    }
 
-    private void ModuleSelection_Click(object? sender, RoutedEventArgs e)
-        => ViewModel.RefreshActionState();
+    private void ClearSearch_Click(object? sender, RoutedEventArgs e) => ViewModel.SearchQuery = string.Empty;
+
+    private void Retry_Click(object? sender, RoutedEventArgs e) => OnNavigatedTo();
 
     private async void InstallButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel.Selected is not InstallableTrackingModule module)
+        if (ViewModel.CanInteract && ViewModel.CanInstall && ViewModel.Selected is { } module)
         {
-            return;
-        }
-
-        ViewModel.IsBusy = true;
-        ViewModel.InstallButtonText = Strings.Resources.ModuleActionInstalling;
-
-        try
-        {
-            await Task.Run(_libManager.TeardownAllAndReset);
-            string? path = await _moduleInstaller.InstallRemoteModuleAsync(module, CancellationToken.None);
-            if (path != null)
-            {
-                module.InstallationState = InstallState.Installed;
-            }
-            _libManager.Initialize();
-            await ViewModel.LoadModulesAsync(CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogInstallingModuleFailed(_logger, ex, module.ModuleId);
-        }
-        finally
-        {
-            ViewModel.RefreshActionState();
+            await ChangeModuleAsync(module, install: true, CancellationToken.None);
         }
     }
 
     private async void UninstallButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel.Selected is not InstallableTrackingModule module)
+        if (ViewModel.CanInteract && ViewModel.CanUninstall && ViewModel.Selected is { } module)
         {
-            return;
+            await ChangeModuleAsync(module, install: false, CancellationToken.None);
         }
+    }
 
-        ViewModel.IsBusy = true;
-        ViewModel.UninstallButtonText = Strings.Resources.ModuleActionUninstalling;
+    private async Task ChangeModuleAsync(InstallableTrackingModule module, bool install, CancellationToken cancellationToken)
+    {
+        ViewModel.Operation = install ? ModuleOperation.Install : ModuleOperation.Uninstall;
+        ViewModel.ActionMessage = string.Empty;
 
         try
         {
-            await Task.Run(() =>
+            try
             {
-                _libManager.TeardownAllAndReset();
-                _moduleInstaller.UninstallModule(module);
-            });
-            module.InstallationState = InstallState.NotInstalled;
-            _libManager.Initialize();
-            await ViewModel.LoadModulesAsync(CancellationToken.None);
+                await Task.Run(_libManager.TeardownAllAndReset, cancellationToken);
+                if (install)
+                {
+                    if (await _moduleInstaller.InstallRemoteModuleAsync(module, cancellationToken) == null)
+                    {
+                        ViewModel.ActionMessage = Strings.Resources.ModuleActionFailed;
+                    }
+                }
+                else
+                {
+                    await Task.Run(() => _moduleInstaller.UninstallModule(module), cancellationToken);
+                }
+            }
+            finally
+            {
+                _libManager.Initialize();
+            }
+
+            await ViewModel.LoadModulesAsync(cancellationToken);
+            if (!install && ViewModel.ModuleInfos.Any(item => item.ModuleId == module.ModuleId && item.InstallationState != InstallState.NotInstalled))
+            {
+                ViewModel.ActionMessage = Strings.Resources.ModuleActionUninstallFailed;
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or HttpRequestException or Newtonsoft.Json.JsonException)
         {
-            LogUninstallingModuleFailed(_logger, ex, module.ModuleId);
+            ReportFailure(module, install, ex);
         }
         finally
         {
-            ViewModel.RefreshActionState();
+            ViewModel.Operation = ModuleOperation.None;
+        }
+    }
+
+    private void ReportFailure(InstallableTrackingModule module, bool install, Exception exception)
+    {
+        if (install)
+        {
+            ViewModel.ActionMessage = Strings.Resources.ModuleActionFailed;
+            LogInstallingModuleFailed(_logger, exception, module.ModuleId);
+        }
+        else
+        {
+            ViewModel.ActionMessage = Strings.Resources.ModuleActionUninstallFailed;
+            LogUninstallingModuleFailed(_logger, exception, module.ModuleId);
         }
     }
 
     private async void OpenModulePage_Click(object? sender, RoutedEventArgs e)
     {
-        if (ViewModel.Selected?.ModulePageUrl is not { IsAbsoluteUri: true } uri)
+        if (!ViewModel.ShowModulePage || ViewModel.Selected?.ModulePageUrl is not { } uri)
         {
             return;
         }
 
-        ILauncher? launcher = TopLevel.GetTopLevel(this)?.Launcher;
-        if (launcher != null)
+        await OpenAsync(launcher => launcher.LaunchUriAsync(uri), CancellationToken.None);
+    }
+
+    private async void OpenModuleFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.IsLegacyModule || Path.GetDirectoryName(ViewModel.Selected?.AssemblyLoadPath) is not { } folder)
         {
-            await launcher.LaunchUriAsync(uri);
+            return;
+        }
+
+        await OpenAsync(launcher => launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder)), CancellationToken.None);
+    }
+
+    private async Task OpenAsync(Func<ILauncher, Task<bool>> open, CancellationToken cancellationToken)
+    {
+        ViewModel.ActionMessage = string.Empty;
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher
+                && await open(launcher).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken))
+            {
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException or System.Runtime.InteropServices.COMException)
+        {
+            LogOpenModuleLinkFailed(_logger, ex);
+        }
+
+        ViewModel.ActionMessage = Strings.Resources.OutputActionFailed;
+    }
+
+    private async void InstallZip_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!ViewModel.CanInteract || TopLevel.GetTopLevel(this) is not { } topLevel)
+        {
+            return;
+        }
+
+        ViewModel.Operation = ModuleOperation.InstallZip;
+        ViewModel.ActionMessage = string.Empty;
+        try
+        {
+            string? path = await PickModuleAsync(topLevel, CancellationToken.None);
+            if (path == null)
+            {
+                return;
+            }
+
+            if (await _moduleInstaller.InstallLocalModuleAsync(path, CancellationToken.None) == null)
+            {
+                ViewModel.ActionMessage = Strings.Resources.ModuleActionFailed;
+                return;
+            }
+
+            _libManager.Initialize();
+            await ViewModel.LoadModulesAsync(CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException or System.Runtime.InteropServices.COMException)
+        {
+            ViewModel.ActionMessage = Strings.Resources.ModuleActionFailed;
+            LogInstallingModuleZipFailed(_logger, ex);
+        }
+        finally
+        {
+            ViewModel.Operation = ModuleOperation.None;
         }
     }
 
-    private async void Button_OnClick(object? sender, RoutedEventArgs e)
+    private static async Task<string?> PickModuleAsync(TopLevel topLevel, CancellationToken cancellationToken)
     {
-        var topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel == null)
-        {
-            return;
-        }
-
         IReadOnlyList<IStorageFile> files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = Strings.Resources.InstallFromZipTooltip,
@@ -138,27 +213,12 @@ internal sealed partial class ModuleRegistryPage : UserControl, INotifyNavigated
             ],
         });
 
-        if (files.Count == 0)
-        {
-            return;
-        }
-
-        try
-        {
-            foreach (IStorageFile file in files)
-            {
-                await _moduleInstaller.InstallLocalModuleAsync(file.Path.LocalPath, CancellationToken.None);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or Newtonsoft.Json.JsonException)
-        {
-            LogInstallingModuleZipFailed(_logger, ex);
-        }
-        finally
-        {
-            _libManager.Initialize();
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return files.Count > 0 ? files[0].Path.LocalPath : null;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not open the module page or folder")]
+    private static partial void LogOpenModuleLinkFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Installing module {ModuleId} failed")]
     private static partial void LogInstallingModuleFailed(ILogger logger, Exception exception, Guid moduleId);

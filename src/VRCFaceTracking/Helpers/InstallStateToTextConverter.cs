@@ -6,6 +6,8 @@ namespace VRCFaceTracking.Helpers;
 
 internal sealed class InstallStateToTextConverter : IValueConverter
 {
+    public static readonly IValueConverter ShowBadge = new FuncValueConverter<InstallState, bool>(state => state != InstallState.NotInstalled);
+
     public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch
     {
         InstallState.NotInstalled => Strings.Resources.InstallStateNotInstalled,
