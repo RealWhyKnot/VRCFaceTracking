@@ -1,10 +1,11 @@
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Services;
+using VRCFaceTracking.Helpers;
 using VRCFaceTracking.Strings;
 
 namespace VRCFaceTracking.ViewModels;
@@ -27,10 +28,7 @@ internal sealed partial class MainViewModel : ObservableRecipient
     {
         get;
     }
-    public IOscTarget OscTarget
-    {
-        get;
-    }
+    private readonly ExternalOscInputService _externalInput;
     private const int LiveIntervalMs = 50;
     private const int StatusEvery = 10;
 
@@ -43,6 +41,9 @@ internal sealed partial class MainViewModel : ObservableRecipient
 
     private static readonly System.Text.CompositeFormat ConnectedFormat = System.Text.CompositeFormat.Parse(Resources.HomeOsc_Connected);
 
+    private static readonly System.Text.CompositeFormat ReceivingFormat = System.Text.CompositeFormat.Parse(Resources.HomeOsc_InputOnly);
+    private static readonly System.Text.CompositeFormat SendingFormat = System.Text.CompositeFormat.Parse(Resources.HomeOsc_OutputOnly);
+    private long _rateStart;
     private int _messagesRecvd;
     [ObservableProperty] private int _messagesInPerSec;
 
@@ -51,7 +52,12 @@ internal sealed partial class MainViewModel : ObservableRecipient
 
     [ObservableProperty] private bool _noModulesInstalled;
 
-    [ObservableProperty] private bool _oscWasDisabled;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(InputNoticeTitle), nameof(InputNoticeMessage))]
+    private string _externalStatus = string.Empty;
+
+    public string InputNoticeTitle => ExternalStatus.Length > 0 ? Resources.ExternalOsc_Label : Resources.no_modules_installed_warning_Title;
+    public string InputNoticeMessage => ExternalStatus.Length > 0 ? ExternalStatus : Resources.no_modules_installed_warning_Description;
 
     [ObservableProperty] private string _connectionText = Resources.HomeOsc_NotConnected;
 
@@ -61,7 +67,7 @@ internal sealed partial class MainViewModel : ObservableRecipient
         ILibManager libManager,
         OscQueryService parameterOutputService,
         IModuleDataService moduleDataService,
-        IOscTarget oscTarget,
+        ExternalOscInputService externalInput,
         OscRecvService oscRecvService,
         OscSendService oscSendService,
         UnifiedTrackingMutator mutator,
@@ -70,7 +76,7 @@ internal sealed partial class MainViewModel : ObservableRecipient
     {
         LibManager = libManager;
         ParameterOutputService = parameterOutputService;
-        OscTarget = oscTarget;
+        _externalInput = externalInput;
         OscRecvService = oscRecvService;
         OscSendService = oscSendService;
         _moduleDataService = moduleDataService;
@@ -80,20 +86,9 @@ internal sealed partial class MainViewModel : ObservableRecipient
         Cameras = new CameraStreamsViewModel(libManager.SendCameraControl, pauseWhenBlurred: true, asyncRaw: true);
         _liveTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(LiveIntervalMs) };
         _liveTimer.Tick += (_, _) => OnLiveTick();
-        OscTarget.PropertyChanged += (_, _) => RefreshConnection();
         RefreshConnection();
-
-        OscRecvService.OnMessagesReceived += MessageReceived;
-        OscSendService.OnMessagesDispatched += MessageDispatched;
-        _msgCounterTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(1),
-        };
-        _msgCounterTimer.Tick += (_, _) =>
-        {
-            MessagesInPerSec = Interlocked.Exchange(ref _messagesRecvd, 0);
-            MessagesOutPerSec = Interlocked.Exchange(ref _messagesSent, 0);
-        };
+        _msgCounterTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _msgCounterTimer.Tick += (_, _) => RefreshRates();
     }
 
     public HomeTrackingViewModel Tracking
@@ -115,8 +110,9 @@ internal sealed partial class MainViewModel : ObservableRecipient
             return;
         }
 
-        Interlocked.Exchange(ref _messagesRecvd, 0);
-        Interlocked.Exchange(ref _messagesSent, 0);
+        ResetRates();
+        OscRecvService.OnMessagesReceived += MessageReceived;
+        OscSendService.OnMessagesDispatched += MessageDispatched;
         LibManager.SetImageStreamEnabled(enabled: true);
         _liveTick = 0;
         RefreshStatus();
@@ -134,12 +130,17 @@ internal sealed partial class MainViewModel : ObservableRecipient
         }
 
         _liveTimer.Stop();
+        OscRecvService.OnMessagesReceived -= MessageReceived;
+        OscSendService.OnMessagesDispatched -= MessageDispatched;
+        ResetRates();
         LibManager.SetImageStreamEnabled(enabled: false);
         Cameras.Reset();
     }
 
     public void RefreshStatus()
     {
+        RefreshConnection();
+        ExternalStatus = _externalInput.Settings.Enabled ? TrackingText.Describe(_externalInput) : string.Empty;
         _externalTrackers.Poll();
         Tracking.Refresh(LibManager.GetOwnershipSnapshot(), _mutator.Activity, ParameterOutputService.GapReport, _externalTrackers.Current);
     }
@@ -159,15 +160,36 @@ internal sealed partial class MainViewModel : ObservableRecipient
 
     private void RefreshConnection()
     {
-        if (!Dispatcher.UIThread.CheckAccess())
+        ConnectionText = (OscRecvService.ListeningPort, OscSendService.Destination) switch
         {
-            Dispatcher.UIThread.Post(RefreshConnection);
+            ({ } input, { } output) => string.Format(CultureInfo.CurrentCulture, ConnectedFormat, input, output.Address, output.Port),
+            ({ } input, null) => string.Format(CultureInfo.CurrentCulture, ReceivingFormat, input),
+            (null, { } output) => string.Format(CultureInfo.CurrentCulture, SendingFormat, output.Address, output.Port),
+            _ => Resources.HomeOsc_NotConnected,
+        };
+    }
+
+    private void ResetRates()
+    {
+        _rateStart = Stopwatch.GetTimestamp();
+        Interlocked.Exchange(ref _messagesRecvd, 0);
+        Interlocked.Exchange(ref _messagesSent, 0);
+        MessagesInPerSec = 0;
+        MessagesOutPerSec = 0;
+    }
+
+    private void RefreshRates()
+    {
+        long now = Stopwatch.GetTimestamp();
+        double seconds = Stopwatch.GetElapsedTime(_rateStart, now).TotalSeconds;
+        if (seconds <= 0)
+        {
             return;
         }
 
-        ConnectionText = OscTarget.IsConnected
-            ? string.Format(CultureInfo.CurrentCulture, ConnectedFormat, OscTarget.InPort, OscTarget.DestinationAddress, OscTarget.OutPort)
-            : Resources.HomeOsc_NotConnected;
+        _rateStart = now;
+        MessagesInPerSec = (int)Math.Round(Interlocked.Exchange(ref _messagesRecvd, 0) / seconds);
+        MessagesOutPerSec = (int)Math.Round(Interlocked.Exchange(ref _messagesSent, 0) / seconds);
     }
 
     public void OnNavigatedTo()

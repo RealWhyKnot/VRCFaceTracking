@@ -135,8 +135,38 @@
   <data name="Shell_Output_Content" xml:space="preserve">
     <value>Output</value>
   </data>
+  <data name="ModuleRegistry_Loading" xml:space="preserve">
+    <value>Loading modules…</value>
+  </data>
+  <data name="ModuleRegistry_Empty" xml:space="preserve">
+    <value>No modules to show</value>
+  </data>
+  <data name="ModuleRegistry_ClearSearch" xml:space="preserve">
+    <value>Clear search</value>
+  </data>
+  <data name="ModuleRegistry_NoMatches" xml:space="preserve">
+    <value>No matching modules</value>
+  </data>
+  <data name="ModuleRegistry_Offline" xml:space="preserve">
+    <value>Couldn’t load the module list.</value>
+  </data>
+  <data name="ModuleRegistry_Retry" xml:space="preserve">
+    <value>Retry</value>
+  </data>
+  <data name="ModuleActionUpdate" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="ModuleActionUninstallFailed" xml:space="preserve">
+    <value>Uninstall failed</value>
+  </data>
+  <data name="ModuleRegistry_OpenPage" xml:space="preserve">
+    <value>Open module page</value>
+  </data>
+  <data name="Output_NoLogs" xml:space="preserve">
+    <value>No log messages</value>
+  </data>
   <data name="ModuleRegistry_NoSelection_Text" xml:space="preserve">
-    <value>Select an item from the list.</value>
+    <value>Select a module to see its details</value>
   </data>
   <data name="Shell_ModuleRegistry_Content" xml:space="preserve">
     <value>Module Registry</value>
@@ -172,25 +202,25 @@
     <value>Last Updated</value>
   </data>
   <data name="LegacyParameters_Text" xml:space="preserve">
-    <value>Legacy Parameters</value>
+    <value>Legacy parameters</value>
   </data>
   <data name="ModulePage_Text" xml:space="preserve">
     <value>Module Page</value>
   </data>
   <data name="msIncoming_Text" xml:space="preserve">
-    <value>msgs/sec Incoming</value>
+    <value>Incoming messages/s</value>
   </data>
   <data name="msOutgoing_Text" xml:space="preserve">
-    <value>msgs/sec Outgoing</value>
+    <value>Outgoing messages/s</value>
   </data>
   <data name="no_modules_installed_warning_Title" xml:space="preserve">
-    <value>No Modules Installed</value>
+    <value>No tracking modules</value>
   </data>
   <data name="OSCStatus_Text" xml:space="preserve">
     <value>OSC Status</value>
   </data>
   <data name="Parameters_Text" xml:space="preserve">
-    <value>Parameters</value>
+    <value>Avatar parameters</value>
   </data>
   <data name="ThemeSettings_Header" xml:space="preserve">
     <value>Theme</value>
@@ -202,7 +232,7 @@
     <value>Version</value>
   </data>
   <data name="no_modules_installed_warning_Description" xml:space="preserve">
-    <value>You appear to have no modules installed.</value>
+    <value>Install a module or enable external input in Settings.</value>
   </data>
   <data name="AutoStartSettings_Header" xml:space="preserve">
     <value>Start with SteamVR</value>
@@ -1114,10 +1144,7 @@
     <value>Reset all ranges to their defaults?</value>
   </data>
   <data name="HomeTracking_Title" xml:space="preserve">
-    <value>Tracking</value>
-  </data>
-  <data name="HomeTracking_Description" xml:space="preserve">
-    <value>Which module supplies each signal.</value>
+    <value>Tracking sources</value>
   </data>
   <data name="HomeOwner_Eyes" xml:space="preserve">
     <value>Eyes</value>
@@ -1126,7 +1153,7 @@
     <value>Mouth and expression</value>
   </data>
   <data name="HomeOwner_None" xml:space="preserve">
-    <value>No module</value>
+    <value>No source</value>
   </data>
   <data name="HomeOwner_AlsoFrom" xml:space="preserve">
     <value>Also provided by {0}</value>
@@ -1140,11 +1167,35 @@
   <data name="HomeActivity_NoData" xml:space="preserve">
     <value>No tracking data</value>
   </data>
-  <data name="HomeActivity_PausedForVrChat" xml:space="preserve">
-    <value>Paused for VRChat face tracking</value>
+  <data name="HomeAvatar_Waiting" xml:space="preserve">
+    <value>Waiting for avatar</value>
+  </data>
+  <data name="HomeAvatar_Unnamed" xml:space="preserve">
+    <value>Unnamed avatar</value>
+  </data>
+  <data name="HomeAvatar_Native" xml:space="preserve">
+    <value>VRChat face tracking</value>
+  </data>
+  <data name="HomeAvatar_Osc" xml:space="preserve">
+    <value>OSC parameters</value>
+  </data>
+  <data name="HomeAvatar_Tracking" xml:space="preserve">
+    <value>Tracking parameters</value>
+  </data>
+  <data name="HomeAvatar_TotalTip" xml:space="preserve">
+    <value>All parameters reported by the avatar, including read-only values.</value>
+  </data>
+  <data name="HomeAvatar_TrackingTip" xml:space="preserve">
+    <value>Avatar inputs that match a tracking control, including those VRChat drives.</value>
   </data>
   <data name="HomeOsc_Connected" xml:space="preserve">
-    <value>Receiving on port {0}, sending to {1}:{2}</value>
+    <value>Listening on port {0} · Sending to {1}:{2}</value>
+  </data>
+  <data name="HomeOsc_InputOnly" xml:space="preserve">
+    <value>Listening on port {0} · Output unavailable</value>
+  </data>
+  <data name="HomeOsc_OutputOnly" xml:space="preserve">
+    <value>Input unavailable · Sending to {0}:{1}</value>
   </data>
   <data name="HomeOsc_NotConnected" xml:space="preserve">
     <value>Not connected</value>

@@ -143,10 +143,18 @@ internal sealed class MutatorViewModel : ObservableRecipient
     {
         TrackingActivity activity = _mutator.Activity;
         (string text, ChipKind kind) = TrackingText.Describe(activity);
-        bool hasData = activity.State != TrackingActivityState.NoData;
+        bool hasData = activity.State == TrackingActivityState.Active;
         if (hasData != HasData)
         {
             HasData = hasData;
+            if (!hasData)
+            {
+                foreach (PreviewChannelViewModel channel in Channels)
+                {
+                    channel.Set(0, 0);
+                }
+            }
+
             OnPropertyChanged(HasDataArgs);
         }
 

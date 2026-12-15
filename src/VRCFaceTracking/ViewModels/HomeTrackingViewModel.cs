@@ -31,10 +31,13 @@ internal sealed class HomeTrackingViewModel : ObservableObject
 
     public string ExternalTrackerText { get; private set; } = string.Empty;
 
+    public bool HasSource => ActivityKind == ChipKind.Success || Eyes.HasOwner || Mouth.HasOwner;
+
     public bool HasExternalTracker => ExternalTrackerText.Length > 0;
 
     public void Refresh(TrackingOwnershipSnapshot ownership, TrackingActivity activity, AvatarGapReport? gap = null, IReadOnlyList<DetectedExternalTracker>? external = null)
     {
+        bool hadSource = HasSource;
         Eyes.Update(WithExternal(ownership.Eyes, activity.ExternalEyes));
         Mouth.Update(WithExternal(ownership.Mouth, activity.ExternalFace));
         RefreshExternal(external);
@@ -50,6 +53,11 @@ internal sealed class HomeTrackingViewModel : ObservableObject
         {
             ActivityKind = kind;
             OnPropertyChanged(ActivityKindArgs);
+        }
+
+        if (hadSource != HasSource)
+        {
+            OnPropertyChanged(nameof(HasSource));
         }
 
         string gapText = AvatarGapText.Describe(gap) ?? string.Empty;

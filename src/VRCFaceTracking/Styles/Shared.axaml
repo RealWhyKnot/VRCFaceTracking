@@ -29,7 +29,7 @@
     <Style Selector="TextBlock.section-header">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Opacity" Value="0.6" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
         <Setter Property="Margin" Value="0,16,0,6" />
     </Style>
 
@@ -40,7 +40,7 @@
 
     <Style Selector="TextBlock.caption">
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Opacity" Value="0.6" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
     </Style>
 
     <Style Selector="TextBlock.value">
@@ -70,12 +70,6 @@
     <Style Selector="StackPanel.page-stack">
         <Setter Property="Spacing" Value="12" />
         <Setter Property="MaxWidth" Value="{StaticResource PageMaxWidth}" />
-    </Style>
-
-    <Style Selector="StackPanel.metric">
-        <Setter Property="Orientation" Value="Horizontal" />
-        <Setter Property="HorizontalAlignment" Value="Right" />
-        <Setter Property="Spacing" Value="6" />
     </Style>
 
     <Style Selector="StackPanel.field">

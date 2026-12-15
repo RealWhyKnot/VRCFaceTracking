@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -24,13 +25,27 @@ public sealed partial class OscRecvService : BackgroundService
 
     private static readonly ValidIpAddressAttribute AddressValidator = new();
 
-    private Socket? _recvSocket;
+    private readonly Lock _targetLock = new();
+    private volatile Socket? _recvSocket;
+    private bool _disposed;
+
+    public int? ListeningPort
+    {
+        get
+        {
+            lock (_targetLock)
+            {
+                return (_recvSocket?.LocalEndPoint as IPEndPoint)?.Port;
+            }
+        }
+    }
+
     private readonly byte[] _recvBuffer = new byte[MaxDatagramSize];
 
     private CancellationToken _stoppingToken;
 
-    public Action<OscMessage> OnMessageReceived { get; set; } = _ => { };
-    public Action<int> OnMessagesReceived { get; set; } = _ => { };
+    public Action<OscMessage>? OnMessageReceived { get; set; }
+    public Action<int>? OnMessagesReceived { get; set; }
 
     private readonly HashSet<string> _handledAddresses = new(StringComparer.Ordinal);
     private byte[][] _handledAddressBytes = [];
@@ -66,24 +81,26 @@ public sealed partial class OscRecvService : BackgroundService
         _oscTarget = oscTarget;
         _settingsService = settingsService;
 
-        _oscTarget.PropertyChanged += (_, args) =>
+        _oscTarget.PropertyChanged += TargetChanged;
+    }
+
+    private void TargetChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is not (nameof(IOscTarget.InPort) or nameof(IOscTarget.DestinationAddress)))
         {
-            if (args.PropertyName is not (nameof(IOscTarget.InPort) or nameof(IOscTarget.DestinationAddress)))
-            {
-                return;
-            }
+            return;
+        }
 
-            if (!AddressValidator.IsValid(_oscTarget.DestinationAddress))
-            {
-                _oscTarget.DestinationAddress = OscTarget.DefaultDestinationAddress;
-                return;
-            }
+        if (!AddressValidator.IsValid(_oscTarget.DestinationAddress))
+        {
+            _oscTarget.DestinationAddress = OscTarget.DefaultDestinationAddress;
+            return;
+        }
 
-            if (OscTarget.TryEndpoint(_oscTarget.DestinationAddress, _oscTarget.InPort, out IPEndPoint? endpoint))
-            {
-                UpdateTarget(endpoint);
-            }
-        };
+        if (OscTarget.TryEndpoint(_oscTarget.DestinationAddress, _oscTarget.InPort, out IPEndPoint? endpoint))
+        {
+            UpdateTarget(endpoint);
+        }
     }
 
     public override async Task StartAsync(CancellationToken cancellationToken)
@@ -112,37 +129,54 @@ public sealed partial class OscRecvService : BackgroundService
             endpoint = new IPEndPoint(local, endpoint.Port);
         }
 
-        LogUpdatingOscRecvTarget(_logger, endpoint);
-        _recvSocket?.Close();
-        _oscTarget.IsConnected = false;
+        lock (_targetLock)
+        {
+            if (_disposed)
+            {
+                return null;
+            }
 
-        _recvSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)
-        {
-            ReceiveTimeout = ReceiveTimeoutMs,
-        };
-        if (OperatingSystem.IsWindows())
-        {
-            _recvSocket.IOControl((IOControlCode)SioUdpConnReset, [0, 0, 0, 0], optionOutValue: null);
-        }
+            LogUpdatingOscRecvTarget(_logger, endpoint);
+            _recvSocket?.Dispose();
+            _recvSocket = null;
+            _oscTarget.IsConnected = false;
+            var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)
+            {
+                ReceiveTimeout = ReceiveTimeoutMs,
+            };
+            try
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    socket.IOControl((IOControlCode)SioUdpConnReset, [0, 0, 0, 0], optionOutValue: null);
+                }
 
-        try
-        {
-            _recvSocket.Bind(endpoint);
-            _oscTarget.IsConnected = true;
-            LogSuccessfullyConnectedRemoteEndpoint(_logger, _recvSocket.LocalEndPoint);
-            return _recvSocket.LocalEndPoint as IPEndPoint;
+                socket.Bind(endpoint);
+                var bound = (IPEndPoint)socket.LocalEndPoint!;
+                _recvSocket = socket;
+                _oscTarget.IsConnected = true;
+                LogSuccessfullyConnectedRemoteEndpoint(_logger, bound);
+                return bound;
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                socket.Dispose();
+                LogCouldNotBindRecvEndpoint(_logger, endpoint, ex.Message);
+                return null;
+            }
         }
-        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
-        {
-            LogCouldNotBindRecvEndpoint(_logger, endpoint, ex.Message);
-        }
-
-        return null;
     }
 
     public override void Dispose()
     {
-        _recvSocket?.Dispose();
+        lock (_targetLock)
+        {
+            _disposed = true;
+            _oscTarget.PropertyChanged -= TargetChanged;
+            _recvSocket?.Dispose();
+            _recvSocket = null;
+        }
+
         base.Dispose();
     }
 
@@ -207,8 +241,11 @@ public sealed partial class OscRecvService : BackgroundService
                     continue;
                 }
 
-                OnMessagesReceived(1);
-                Dispatch(0, bytesReceived, depth: 0);
+                int messages = Dispatch(0, bytesReceived, depth: 0);
+                if (messages > 0)
+                {
+                    OnMessagesReceived?.Invoke(messages);
+                }
             }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException
                 or SocketException { SocketErrorCode: SocketError.OperationAborted or SocketError.Interrupted })
@@ -223,30 +260,39 @@ public sealed partial class OscRecvService : BackgroundService
         }
     }
 
-    private void Dispatch(int start, int end, int depth)
+    private int Dispatch(int start, int end, int depth)
     {
         ReadOnlySpan<byte> datagram = _recvBuffer.AsSpan(start, end - start);
         if (OscCodec.IsBundle(datagram))
         {
             if (depth >= MaxBundleDepth)
             {
-                return;
+                return 0;
             }
 
+            int count = 0;
             int pos = start + OscCodec.BundleHeaderSize;
             while (OscCodec.TryReadBundleElement(_recvBuffer.AsSpan(0, end), ref pos, out int elementStart, out int elementEnd))
             {
-                Dispatch(elementStart, elementEnd, depth + 1);
+                count += Dispatch(elementStart, elementEnd, depth + 1);
             }
 
-            return;
+            return count;
+        }
+
+        if (!IsHandled(datagram))
+        {
+            return OscCodec.IsMessage(datagram) ? 1 : 0;
         }
 
         int offset = start;
-        if (IsHandled(datagram) && OscCodec.TryParse(_recvBuffer, end, ref offset, out OscMessage? message))
+        if (!OscCodec.TryParse(_recvBuffer, end, ref offset, out OscMessage? message))
         {
-            OnMessageReceived(message);
+            return 0;
         }
+
+        OnMessageReceived?.Invoke(message);
+        return 1;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No local address can reach {Address}; keeping the current recv target")]
