@@ -4,7 +4,13 @@ namespace VRCFaceTracking.Core.Params.Data.Mutation;
 
 public sealed class CalibrationData
 {
-    public IReadOnlyList<CalibrationParameter> Shapes { get; set; } = CreateShapes();
+    public IReadOnlyList<CalibrationParameter> Shapes
+    {
+        get;
+        set => field = value is { Count: > 0 }
+            ? [.. value.Take((int)UnifiedExpressions.Max).Select((shape, index) => shape ?? CreateShape(index))]
+            : CreateShapes();
+    } = CreateShapes();
 
     public CalibrationParameter EyeOpennessLeft
     {
@@ -18,6 +24,17 @@ public sealed class CalibrationData
         set => field = value ?? CreateEye("EyeOpennessRight");
     } = CreateEye("EyeOpennessRight");
 
+    internal IReadOnlyList<CalibrationParameter> GetTrackingShapes()
+    {
+        int count = Shapes.Count;
+        if (count < (int)UnifiedExpressions.Max)
+        {
+            Shapes = [.. Shapes, .. Enumerable.Range(count, (int)UnifiedExpressions.Max - count).Select(CreateShape)];
+        }
+
+        return Shapes;
+    }
+
     public void Clear()
     {
         Shapes = CreateShapes();
@@ -27,12 +44,14 @@ public sealed class CalibrationData
 
     private static CalibrationParameter CreateEye(string name) => new() { Name = name };
 
+    private static CalibrationParameter CreateShape(int index) => new() { Name = ((UnifiedExpressions)index).ToString() };
+
     private static CalibrationParameter[] CreateShapes()
     {
         var shapes = new CalibrationParameter[(int)UnifiedExpressions.Max];
         for (int i = 0; i < shapes.Length; i++)
         {
-            shapes[i] = new CalibrationParameter { Name = ((UnifiedExpressions)i).ToString() };
+            shapes[i] = CreateShape(i);
         }
 
         return shapes;

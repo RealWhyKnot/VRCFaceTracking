@@ -278,16 +278,9 @@ public static class UnifiedExpressionsParameters
              exp.Shapes[(int)UnifiedExpressions.MouthCornerSlantRight].Weight -
              exp.Shapes[(int)UnifiedExpressions.MouthFrownRight].Weight) * .5f),
 
-        new EParam("v2/SmileFrownRight", exp =>
-            GetSimpleShape(exp, UnifiedSimpleExpressions.MouthSmileRight) -
-            exp.Shapes[(int)UnifiedExpressions.MouthFrownRight].Weight),
-        new EParam("v2/SmileFrownLeft", exp =>
-            GetSimpleShape(exp, UnifiedSimpleExpressions.MouthSmileLeft) -
-            exp.Shapes[(int)UnifiedExpressions.MouthFrownLeft].Weight),
-
-        new EParam("v2/SmileFrown", exp =>
-            (GetSimpleShape(exp, UnifiedSimpleExpressions.MouthSmileRight) * .5f) + (GetSimpleShape(exp, UnifiedSimpleExpressions.MouthSmileLeft) * .5f) -
-            (exp.Shapes[(int)UnifiedExpressions.MouthFrownRight].Weight * .5f) - (exp.Shapes[(int)UnifiedExpressions.MouthFrownLeft].Weight * .5f)),
+        new EParam("v2/SmileFrownRight", SmileFrownRight),
+        new EParam("v2/SmileFrownLeft", SmileFrownLeft),
+        new EParam("v2/SmileFrown", SmileFrown),
 
         new EParam("v2/SmileSadRight", exp =>
             GetSimpleShape(exp, UnifiedSimpleExpressions.MouthSmileRight) - GetSimpleShape(exp, UnifiedSimpleExpressions.MouthSadRight)),
@@ -326,6 +319,14 @@ public static class UnifiedExpressionsParameters
     private static IEnumerable<EParam> GetAllBaseSimpleExpressions() =>
         Enum.GetValues<UnifiedSimpleExpressions>().Select(simple =>
            new EParam("v2/" + simple.ToString(), exp => GetSimpleShape(exp, simple), 0.0f));
+
+    internal static float SmileFrown(UnifiedTrackingData data) => (SmileFrownRight(data) + SmileFrownLeft(data)) * 0.5f;
+
+    private static float SmileFrownRight(UnifiedTrackingData data) =>
+        GetSimpleShape(data, UnifiedSimpleExpressions.MouthSmileRight) - data.Shapes[(int)UnifiedExpressions.MouthFrownRight].Weight;
+
+    private static float SmileFrownLeft(UnifiedTrackingData data) =>
+        GetSimpleShape(data, UnifiedSimpleExpressions.MouthSmileLeft) - data.Shapes[(int)UnifiedExpressions.MouthFrownLeft].Weight;
 
     private static float GetSimpleShape(UnifiedTrackingData data, UnifiedSimpleExpressions expression) => UnifiedSimplifier.Evaluate(expression, data);
 }
