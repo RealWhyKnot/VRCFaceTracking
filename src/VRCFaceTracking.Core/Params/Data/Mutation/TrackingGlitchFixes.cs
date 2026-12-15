@@ -68,7 +68,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
 
     [MutationProperty("Quiet Mouth While Silent", true, Group = "Mouth", Order = 10)]
     public bool QuietMouth { get; set; } = true;
-    [MutationProperty("Twitch Trim", true, 0f, MaxTwitchTrim, Group = "Mouth", Indented = true, Order = 11, Advanced = true, DependsOn = nameof(QuietMouth), Step = 0.01f)]
+    [MutationProperty("Twitch Trim", true, 0f, MaxTwitchTrim, Group = "Mouth", Indented = true, Order = 11, DependsOn = nameof(QuietMouth), Step = 0.01f)]
     public float TwitchTrim { get; set; } = 0.12f;
 
     [MutationProperty("Stuck Eyelid Fallback", true, Group = "Eyelids", Order = 20)]
@@ -76,7 +76,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
 
     [MutationProperty("Relax When Tracking Freezes", true, Group = "Dropouts", Order = 30)]
     public bool RelaxOnFreeze { get; set; } = true;
-    [MutationProperty("Seconds Before Relaxing", true, MinFreezeSeconds, MaxFreezeSeconds, Group = "Dropouts", Indented = true, Order = 31, Advanced = true, DependsOn = nameof(RelaxOnFreeze), Step = 0.5f)]
+    [MutationProperty("Seconds Before Relaxing", true, MinFreezeSeconds, MaxFreezeSeconds, Group = "Dropouts", Indented = true, Order = 31, DependsOn = nameof(RelaxOnFreeze), Step = 0.5f)]
     public float FreezeSeconds { get; set; } = 2f;
 
     [JsonIgnore]
@@ -103,6 +103,39 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     internal Func<double> NowSeconds { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     internal Func<UnifiedTrackingData> RawInput { get; set; } = () => UnifiedTracking.Data;
     internal Func<VoiceReading?> Voice { get; set; } = () => VoiceActivity.Latest;
+
+    [JsonIgnore]
+    public bool? VoiceMuted => Voice() is { HasLevel: true } reading ? reading.Muted : null;
+
+    public override void Initialize(UnifiedTrackingData data)
+    {
+        _lastTime = -1;
+        _hasCapturedRaw = false;
+        ResetQuiet();
+        ResetEyelids();
+        ResetFreeze();
+    }
+
+    private void ResetQuiet()
+    {
+        _lastVoiceAt = double.NaN;
+        _quiet = 0f;
+    }
+
+    private void ResetEyelids()
+    {
+        _coveringLeft = false;
+        _coveringRight = false;
+        _leftLid.Reset();
+        _rightLid.Reset();
+    }
+
+    private void ResetFreeze()
+    {
+        _hasPreviousRaw = false;
+        _relaxing = false;
+        _relax = 0f;
+    }
 
     internal void CaptureRaw(UnifiedTrackingData raw)
     {
@@ -133,19 +166,31 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
             }
         }
 
-        if (QuietMouth)
+        if (QuietMouth && TwitchTrim > 0f)
         {
             QuietSilentMouth(data, now, dt);
+        }
+        else
+        {
+            ResetQuiet();
         }
 
         if (StuckEyelidFallback)
         {
             CoverStuckEyelid(data, now);
         }
+        else
+        {
+            ResetEyelids();
+        }
 
         if (RelaxOnFreeze)
         {
             RelaxFrozenFace(data, now, dt);
+        }
+        else
+        {
+            ResetFreeze();
         }
     }
 
@@ -232,11 +277,27 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
             return;
         }
 
-        MarkFeatureTriggered(QuietFeature, now, ref _lastQuietMarkAt);
         float trim = Math.Clamp(TwitchTrim, 0f, MaxTwitchTrim) * _quiet;
+        bool changed = false;
         foreach (UnifiedExpressions shape in TwitchShapes)
         {
-            data.Shapes[(int)shape].Weight = Trim(data.Shapes[(int)shape].Weight, trim);
+            ref float weight = ref data.Shapes[(int)shape].Weight;
+            float trimmed = Trim(weight, trim);
+            if (trimmed < weight)
+            {
+                if (shape == UnifiedExpressions.JawOpen)
+                {
+                    data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight *= trimmed / weight;
+                }
+
+                weight = trimmed;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            MarkFeatureTriggered(QuietFeature, now, ref _lastQuietMarkAt);
         }
     }
 
@@ -268,7 +329,9 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
         _coveringLeft = coverLeft;
         _coveringRight = coverRight;
 
-        if (coverLeft || coverRight)
+        if ((coverLeft || coverRight) && (data.Eye.Left.Openness != data.Eye.Right.Openness
+            || data.Shapes[(int)UnifiedExpressions.EyeSquintLeft].Weight != data.Shapes[(int)UnifiedExpressions.EyeSquintRight].Weight
+            || data.Shapes[(int)UnifiedExpressions.EyeWideLeft].Weight != data.Shapes[(int)UnifiedExpressions.EyeWideRight].Weight))
         {
             MarkFeatureTriggered(EyelidFeature, now, ref _lastEyelidMarkAt);
         }
@@ -290,6 +353,26 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     private static void CopyShape(UnifiedTrackingData data, UnifiedExpressions from, UnifiedExpressions to) =>
         data.Shapes[(int)to].Weight = data.Shapes[(int)from].Weight;
 
+    private static bool IsNeutral(UnifiedTrackingData data)
+    {
+        if (data.Eye.Left.Openness != 1f || data.Eye.Right.Openness != 1f
+            || data.Eye.Left.Gaze.x != 0f || data.Eye.Right.Gaze.x != 0f
+            || data.Eye.Left.Gaze.y != 0f || data.Eye.Right.Gaze.y != 0f)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < data.Shapes.Length; i++)
+        {
+            if (data.Shapes[i].Weight != 0f)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private void RelaxFrozenFace(UnifiedTrackingData data, double now, double dt)
     {
         if (!_hasPreviousRaw || !_raw.AsSpan().SequenceEqual(_previousRaw))
@@ -302,6 +385,11 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
         double frozenFor = now - _rawChangedAt;
         double hold = Math.Clamp(FreezeSeconds, MinFreezeSeconds, MaxFreezeSeconds);
         float target = Ramp(frozenFor - hold, RelaxSeconds);
+        if (target > 0f && IsNeutral(data))
+        {
+            target = 0f;
+        }
+
         if (target > 0f && !_relaxing)
         {
             LogRelaxingFrozenFace(Logger, frozenFor);
@@ -341,6 +429,13 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
         private double _changedAt;
         private int _partnerBlinks;
         private bool _closed;
+
+        internal void Reset()
+        {
+            _last = float.NaN;
+            _closed = false;
+            _partnerBlinks = 0;
+        }
 
         internal bool TrackBlink(float openness)
         {

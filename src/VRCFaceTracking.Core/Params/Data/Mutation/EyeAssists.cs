@@ -17,19 +17,19 @@ public sealed partial class EyeAssists : TrackingMutation
 
     [MutationProperty("Gaze Convergence Fix", true, Group = "Gaze", Order = 60)]
     public bool ConvergenceFix { get; set; }
-    [MutationProperty("Convergence Strength", true, Group = "Gaze", Indented = true, Order = 61, Advanced = true, DependsOn = nameof(ConvergenceFix), Step = 0.05f)]
+    [MutationProperty("Convergence Strength", true, Group = "Gaze", Indented = true, Order = 61, DependsOn = nameof(ConvergenceFix), Step = 0.05f)]
     public float ConvergenceStrength { get; set; } = 0.6f;
 
     [MutationProperty("Limit Eye Range", true, Group = "Gaze", Order = 50)]
     public bool LimitEyeRange { get; set; }
-    [MutationProperty("Max Horizontal", true, Group = "Gaze", Indented = true, Order = 51, Advanced = true, DependsOn = nameof(LimitEyeRange), Step = 0.05f)]
+    [MutationProperty("Max Horizontal", true, Group = "Gaze", Indented = true, Order = 51, DependsOn = nameof(LimitEyeRange), Step = 0.05f)]
     public float MaxHorizontal { get; set; } = 0.35f;
-    [MutationProperty("Max Vertical", true, Group = "Gaze", Indented = true, Order = 52, Advanced = true, DependsOn = nameof(LimitEyeRange), Step = 0.05f)]
+    [MutationProperty("Max Vertical", true, Group = "Gaze", Indented = true, Order = 52, DependsOn = nameof(LimitEyeRange), Step = 0.05f)]
     public float MaxVertical { get; set; } = 0.35f;
 
     [MutationProperty("Eye Close Assist", true, Group = "Eyelids", Order = 20)]
     public bool CloseAssist { get; set; }
-    [MutationProperty("Close Assist Strength", true, Group = "Eyelids", Indented = true, Order = 21, Advanced = true, DependsOn = nameof(CloseAssist), Step = 0.05f)]
+    [MutationProperty("Close Assist Strength", true, Group = "Eyelids", Indented = true, Order = 21, DependsOn = nameof(CloseAssist), Step = 0.05f)]
     public float CloseAssistStrength { get; set; } = 0.6f;
 
     [MutationProperty("Eyelid Blend", true, Group = "Eyelids", Order = 30, Advanced = true, Step = 0.05f)]
@@ -37,11 +37,11 @@ public sealed partial class EyeAssists : TrackingMutation
 
     [MutationProperty("Eyelid Sync", true, Group = "Eyelids", Order = 10)]
     public bool EyelidSync { get; set; }
-    [MutationProperty("Eyelid Sync Strength", true, Group = "Eyelids", Indented = true, Order = 11, Advanced = true, DependsOn = nameof(EyelidSync), Step = 0.05f)]
+    [MutationProperty("Eyelid Sync Strength", true, Group = "Eyelids", Indented = true, Order = 11, DependsOn = nameof(EyelidSync), Step = 0.05f)]
     public float SyncStrength { get; set; } = 0.7f;
-    [MutationProperty("Sync to Most Open Eye", true, Group = "Eyelids", Indented = true, Order = 12, Advanced = true, DependsOn = nameof(EyelidSync))]
+    [MutationProperty("Sync to Most Open Eye", true, Group = "Eyelids", Indented = true, Order = 12, DependsOn = nameof(EyelidSync))]
     public bool SyncToMostOpen { get; set; }
-    [MutationProperty("Preserve Winks", true, Group = "Eyelids", Indented = true, Order = 13, Advanced = true, DependsOn = nameof(EyelidSync))]
+    [MutationProperty("Preserve Winks", true, Group = "Eyelids", Indented = true, Order = 13, DependsOn = nameof(EyelidSync))]
     public bool PreserveWinks { get; set; } = true;
 
     [MutationProperty("Force Eyes Closed", true, Group = "Eyelids", Order = 40, Advanced = true, Developer = true)]
@@ -79,9 +79,18 @@ public sealed partial class EyeAssists : TrackingMutation
     internal Func<double> NowSeconds { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     private double _lastTime = -1;
     private double _winkStart = -1;
+    private bool _winkLeft;
     private float _smoothLeft;
     private float _smoothRight;
     private bool _smoothInit;
+
+    public override void Initialize(UnifiedTrackingData data) => ResetSync();
+
+    private void ResetSync()
+    {
+        _winkStart = -1;
+        _smoothInit = false;
+    }
 
     public override void MutateData(ref UnifiedTrackingData data)
     {
@@ -89,12 +98,14 @@ public sealed partial class EyeAssists : TrackingMutation
         double dt = _lastTime < 0 ? double.MaxValue : now - _lastTime;
         _lastTime = now;
 
+        bool match = EyelidSync && SyncStrength > 0f;
+        bool wink = match && HeldWink(data.Eye.Left.Openness, data.Eye.Right.Openness, now, dt);
         if (EyeLidBlend > 0f)
         {
-            ApplyEyelidBlend(ref data);
+            ApplyEyelidBlend(ref data, match, wink);
         }
 
-        if (ConvergenceFix)
+        if (ConvergenceFix && ConvergenceStrength > 0f)
         {
             ApplyConvergence(ref data);
         }
@@ -113,9 +124,13 @@ public sealed partial class EyeAssists : TrackingMutation
             data.Eye.Right.Openness = CloseKnee(data.Eye.Right.Openness);
         }
 
-        if (EyelidSync)
+        if (match)
         {
-            ApplyEyelidSync(ref data, now, dt);
+            ApplyEyelidSync(ref data, wink, dt);
+        }
+        else
+        {
+            ResetSync();
         }
 
         if (ForceEyesClosed)
@@ -131,12 +146,20 @@ public sealed partial class EyeAssists : TrackingMutation
         }
     }
 
-    private void ApplyEyelidBlend(ref UnifiedTrackingData data)
+    private void ApplyEyelidBlend(ref UnifiedTrackingData data, bool match, bool wink)
     {
-        BlendPair(ref data.Eye.Left.Openness, ref data.Eye.Right.Openness);
+        if (!match)
+        {
+            BlendPair(ref data.Eye.Left.Openness, ref data.Eye.Right.Openness);
+            BlendShapes(ref data, UnifiedExpressions.EyeWideLeft, UnifiedExpressions.EyeWideRight);
+        }
+
+        if (!wink)
+        {
+            BlendShapes(ref data, UnifiedExpressions.EyeSquintLeft, UnifiedExpressions.EyeSquintRight);
+        }
+
         BlendPair(ref data.Eye.Left.PupilDiameter_MM, ref data.Eye.Right.PupilDiameter_MM, float.MaxValue);
-        BlendShapes(ref data, UnifiedExpressions.EyeWideLeft, UnifiedExpressions.EyeWideRight);
-        BlendShapes(ref data, UnifiedExpressions.EyeSquintLeft, UnifiedExpressions.EyeSquintRight);
         BlendShapes(ref data, UnifiedExpressions.BrowPinchLeft, UnifiedExpressions.BrowPinchRight);
         BlendShapes(ref data, UnifiedExpressions.BrowLowererLeft, UnifiedExpressions.BrowLowererRight);
         BlendShapes(ref data, UnifiedExpressions.BrowInnerUpLeft, UnifiedExpressions.BrowInnerUpRight);
@@ -194,27 +217,33 @@ public sealed partial class EyeAssists : TrackingMutation
         return Math.Clamp((openness - t) / (1f - t), 0f, 1f);
     }
 
-    private void ApplyEyelidSync(ref UnifiedTrackingData data, double now, double dt)
+    private bool HeldWink(float left, float right, double now, double dt)
+    {
+        if (!PreserveWinks || Math.Abs(left - right) <= 0.45f)
+        {
+            _winkStart = -1;
+            return false;
+        }
+
+        bool winkLeft = left < right;
+        if (_winkStart < 0 || winkLeft != _winkLeft || dt is < 0 or > MutationFrameClock.ResetGapSeconds)
+        {
+            _winkLeft = winkLeft;
+            _winkStart = now;
+        }
+
+        return now - _winkStart >= 0.12;
+    }
+
+    private void ApplyEyelidSync(ref UnifiedTrackingData data, bool wink, double dt)
     {
         float lidLeft = data.Eye.Left.Openness;
         float lidRight = data.Eye.Right.Openness;
-
-        if (PreserveWinks && Math.Abs(lidLeft - lidRight) > 0.45f)
+        if (wink)
         {
-            if (_winkStart < 0)
-            {
-                _winkStart = now;
-            }
-            if (now - _winkStart >= 0.12)
-            {
-                _smoothLeft = lidLeft;
-                _smoothRight = lidRight;
-                return;
-            }
-        }
-        else
-        {
-            _winkStart = -1;
+            _smoothLeft = lidLeft;
+            _smoothRight = lidRight;
+            return;
         }
 
         float k = Math.Clamp(SyncStrength, 0f, 1f);
@@ -222,7 +251,7 @@ public sealed partial class EyeAssists : TrackingMutation
         float blendedLeft = lidLeft + (k * (target - lidLeft));
         float blendedRight = lidRight + (k * (target - lidRight));
 
-        if (!_smoothInit || dt > 0.5)
+        if (!_smoothInit || dt is < 0 or > MutationFrameClock.ResetGapSeconds)
         {
             _smoothLeft = blendedLeft;
             _smoothRight = blendedRight;
@@ -235,8 +264,9 @@ public sealed partial class EyeAssists : TrackingMutation
             _smoothRight = SmoothToward(_smoothRight, blendedRight, step);
         }
 
-        data.Eye.Left.Openness = Math.Clamp(_smoothLeft, 0f, 1f);
-        data.Eye.Right.Openness = Math.Clamp(_smoothRight, 0f, 1f);
+        float mix = Math.Min(1f, 2f * k);
+        data.Eye.Left.Openness = Math.Clamp(float.Lerp(blendedLeft, _smoothLeft, mix), 0f, 1f);
+        data.Eye.Right.Openness = Math.Clamp(float.Lerp(blendedRight, _smoothRight, mix), 0f, 1f);
 
         float wideLeft = data.Shapes[(int)UnifiedExpressions.EyeWideLeft].Weight;
         float wideRight = data.Shapes[(int)UnifiedExpressions.EyeWideRight].Weight;

@@ -79,40 +79,68 @@ public sealed partial class Correctors : TrackingMutation
         LogCompensationMoved(Logger, enabled, AssistsSettingName, Name);
     }
 
+    private const int ClampFeature = 0;
+    private const int JawFeature = 1;
+    private const int LipFeature = 2;
+    private const int LevelFeature = 3;
+
+    protected override int FeatureOf(string propertyName) => propertyName switch
+    {
+        nameof(MouthClosedFix) => ClampFeature,
+        nameof(MouthCloseCompensation) => JawFeature,
+        nameof(LipSuckFix) => LipFeature,
+        nameof(EyeLookSymmetrize) => LevelFeature,
+        _ => -1,
+    };
+
     public override void MutateData(ref UnifiedTrackingData data)
     {
-        if (MouthFixesOn && MouthClosedFix)
+        ref float jaw = ref data.Shapes[(int)UnifiedExpressions.JawOpen].Weight;
+        ref float closed = ref data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight;
+        if (MouthFixesOn && MouthClosedFix && closed > jaw)
         {
-            data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight =
-                Math.Min(
-                    data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight,
-                    data.Shapes[(int)UnifiedExpressions.JawOpen].Weight
-                );
+            closed = jaw;
+            MarkTriggered(ClampFeature);
         }
 
         if (MouthFixesOn && MouthCloseCompensation)
         {
-            float jaw = data.Shapes[(int)UnifiedExpressions.JawOpen].Weight;
-            float closed = data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight;
             float reduced = Math.Max(0f, jaw - (0.6f * closed));
-            data.Shapes[(int)UnifiedExpressions.JawOpen].Weight = reduced;
-            data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight = Math.Min(closed, reduced);
+            if (reduced != jaw || closed > reduced)
+            {
+                jaw = reduced;
+                closed = Math.Min(closed, reduced);
+                MarkTriggered(JawFeature);
+            }
         }
 
         if (AutoFixesOn && LipSuckFix)
         {
-            data.Shapes[(int)UnifiedExpressions.LipSuckLowerLeft].Weight *= 1f - data.Shapes[(int)UnifiedExpressions.MouthLowerDownLeft].Weight;
-            data.Shapes[(int)UnifiedExpressions.LipSuckLowerRight].Weight *= 1f - data.Shapes[(int)UnifiedExpressions.MouthLowerDownRight].Weight;
-            data.Shapes[(int)UnifiedExpressions.LipSuckUpperLeft].Weight *= 1f - data.Shapes[(int)UnifiedExpressions.MouthUpperUpLeft].Weight;
-            data.Shapes[(int)UnifiedExpressions.LipSuckUpperRight].Weight *= 1f - data.Shapes[(int)UnifiedExpressions.MouthUpperUpRight].Weight;
+            bool changed = LimitLip(data, UnifiedExpressions.LipSuckLowerLeft, UnifiedExpressions.MouthLowerDownLeft);
+            changed |= LimitLip(data, UnifiedExpressions.LipSuckLowerRight, UnifiedExpressions.MouthLowerDownRight);
+            changed |= LimitLip(data, UnifiedExpressions.LipSuckUpperLeft, UnifiedExpressions.MouthUpperUpLeft);
+            changed |= LimitLip(data, UnifiedExpressions.LipSuckUpperRight, UnifiedExpressions.MouthUpperUpRight);
+            if (changed)
+            {
+                MarkTriggered(LipFeature);
+            }
         }
 
-        if (AutoFixesOn && EyeLookSymmetrize)
+        if (AutoFixesOn && EyeLookSymmetrize && data.Eye.Right.Gaze.y != data.Eye.Left.Gaze.y)
         {
             float combinedY = (data.Eye.Right.Gaze.y + data.Eye.Left.Gaze.y) / 2;
             data.Eye.Right.Gaze.y = combinedY;
             data.Eye.Left.Gaze.y = combinedY;
+            MarkTriggered(LevelFeature);
         }
+    }
+
+    private static bool LimitLip(UnifiedTrackingData data, UnifiedExpressions roll, UnifiedExpressions lift)
+    {
+        ref float weight = ref data.Shapes[(int)roll].Weight;
+        float original = weight;
+        weight *= 1f - data.Shapes[(int)lift].Weight;
+        return weight != original;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Moved Mouth Close Compensation {Enabled} from {From} to {To}")]

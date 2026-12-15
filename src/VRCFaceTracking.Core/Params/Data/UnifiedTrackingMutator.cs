@@ -42,9 +42,15 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
         }
 
         bool applied = Enabled;
-        if (applied)
+        ExternalSource?.Merge(_inputBuffer);
+
+        float rawLeft = _inputBuffer.Eye.Left.Openness;
+        float rawRight = _inputBuffer.Eye.Right.Openness;
+        var rawPreview = TrackingPreviewValues.From(_inputBuffer);
+
+        lock (_mutationsLock)
         {
-            lock (_mutationsLock)
+            if (applied)
             {
                 for (int i = 0; i < Mutations.Count; i++)
                 {
@@ -54,25 +60,10 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
                     }
                 }
             }
-        }
 
-        ExternalSource?.Merge(_inputBuffer);
-
-        float rawLeft = _inputBuffer.Eye.Left.Openness;
-        float rawRight = _inputBuffer.Eye.Right.Openness;
-        var rawPreview = TrackingPreviewValues.From(_inputBuffer);
-
-        if (applied)
-        {
-            lock (_mutationsLock)
+            for (int i = 0; i < Mutations.Count; i++)
             {
-                for (int i = 0; i < Mutations.Count; i++)
-                {
-                    if (Mutations[i].IsActive)
-                    {
-                        Mutations[i].MutateData(ref _inputBuffer);
-                    }
-                }
+                Mutations[i].ProcessFrame(ref _inputBuffer, applied);
             }
         }
 

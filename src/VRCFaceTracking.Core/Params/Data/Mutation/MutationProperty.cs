@@ -35,8 +35,8 @@ public sealed class MutationProperty : IMutationComponent, INotifyPropertyChange
             }
 
             _value = value;
-            OnValueChanged();
             _updateField.Invoke(_value);
+            OnValueChanged();
         }
     }
 

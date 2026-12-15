@@ -34,7 +34,8 @@ public sealed record AvatarGapReport(IReadOnlyList<AvatarGapEntry> Entries)
                 continue;
             }
 
-            if (support.Drives(group.Primary, group.Partner))
+            if ((!capabilities.IsLive(group.Primary) || support.Drives(group.Primary))
+                && (!capabilities.IsLive(group.Partner) || support.Drives(group.Partner)))
             {
                 entries.Add(new AvatarGapEntry(group.Primary, AvatarGapStatus.Covered, FillSource: null));
                 continue;
@@ -72,12 +73,7 @@ public sealed record AvatarGapReport(IReadOnlyList<AvatarGapEntry> Entries)
                 continue;
             }
 
-            if (!support.Drives(route.TargetLeft, route.TargetRight))
-            {
-                continue;
-            }
-
-            if (route.Strict && capabilities.IsLive(route.TargetLeft, route.TargetRight))
+            if (route.Targets(capabilities, support.AvailableFor(route)) == default)
             {
                 continue;
             }

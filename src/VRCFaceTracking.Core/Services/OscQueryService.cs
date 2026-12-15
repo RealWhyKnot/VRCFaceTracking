@@ -39,7 +39,7 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
     private readonly SignalCapabilityTracker _capabilities;
 
     [ObservableProperty] private IAvatarInfo _avatarInfo = new NullAvatarDef("Loading...", "Loading...");
-    [ObservableProperty] private List<Parameter>? _avatarParameters;
+    [ObservableProperty] private List<Parameter> _avatarParameters = [];
     [ObservableProperty] private AvatarGapReport? _gapReport;
 
     private int _clientDiscovered;
@@ -294,10 +294,21 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
     internal static int PollBackoffTicks(int consecutiveNotFound) =>
         consecutiveNotFound < 1 ? 0 : Math.Min((1 << Math.Min(consecutiveNotFound, 4)) - 1, MaxPollBackoffTicks);
 
-    private void NoteAvatarId(string? id)
+    internal void NoteAvatarId(string? id)
     {
-        if (id != null && !string.Equals(Interlocked.Exchange(ref _seenAvatarId, id), id, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(id))
         {
+            return;
+        }
+
+        string? previous = Interlocked.Exchange(ref _seenAvatarId, id);
+        if (!string.Equals(previous, id, StringComparison.Ordinal))
+        {
+            if (previous != null)
+            {
+                VoiceActivity.ClearLevel();
+            }
+
             _oscQueryConfigParser.NotifyAvatarChanged();
         }
     }
@@ -439,13 +450,8 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
                 stoppingToken);
     }
 
-    partial void OnAvatarParametersChanged(List<Parameter>? value)
+    partial void OnAvatarParametersChanged(List<Parameter> value)
     {
-        if (value == null)
-        {
-            return;
-        }
-
         LogConfigurationLoadedCheckingNativeTracking(_logger);
         bool hasLoadedNative = value.Any(p => p.GetParamNames().Any(t => t.paramName.StartsWith("/tracking/", StringComparison.Ordinal)));
         if (hasLoadedNative)

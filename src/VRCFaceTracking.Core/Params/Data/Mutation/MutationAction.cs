@@ -35,7 +35,7 @@ public sealed class MutationAction : IMutationComponent, ICommand
 
     public bool CanExecute(object? parameter) => true;
 
-    public void Execute(object? parameter) => _ = RunAsync(CancellationToken.None);
+    public void Execute(object? parameter) => _execute();
 
     public Task RunAsync(CancellationToken cancellationToken) => Task.Run(_execute, cancellationToken);
 }

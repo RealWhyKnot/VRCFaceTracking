@@ -7,15 +7,17 @@ internal static class SignalShapes
 {
     private static readonly string[] SideSuffixes = ["Left", "Right"];
 
+    private static readonly string[] SmileNames = [.. Sided("v2/MouthSmile"), .. Sided("MouthSmile"), .. Sided("v2/SmileSad"), .. Sided("SmileSad"), .. Sided("v2/SmileFrown")];
+    private static readonly string[] SadNames = [.. Sided("v2/MouthSad"), .. Sided("MouthSad"), .. Sided("v2/SmileSad"), .. Sided("SmileSad")];
+
     private static readonly Dictionary<string, string[]> Derived = new(StringComparer.Ordinal)
     {
         ["JawRight"] = ["v2/JawX"],
         ["JawLeft"] = ["v2/JawX"],
         ["JawForward"] = ["v2/JawZ"],
-        ["MouthSmile"] = [.. Sided("v2/SmileSad"), .. Sided("v2/SmileFrown")],
-        ["MouthSad"] = Sided("v2/SmileSad"),
-        ["MouthFrown"] = [.. Sided("v2/SmileFrown"), .. Sided("v2/MouthCornerY")],
-        ["MouthCornerSlant"] = Sided("v2/MouthCornerY"),
+        ["MouthCornerPull"] = SmileNames,
+        ["MouthCornerSlant"] = [.. SmileNames, .. Sided("v2/MouthCornerY")],
+        ["MouthFrown"] = [.. SadNames, .. Sided("v2/SmileFrown"), .. Sided("v2/MouthCornerY")],
         ["BrowLowerer"] = ["v2/BrowDown", .. Sided("v2/BrowExpression")],
         ["BrowPinch"] = ["v2/BrowDown", .. Sided("v2/BrowExpression")],
         ["BrowInnerUp"] = ["v2/BrowUp", .. Sided("v2/BrowExpression")],
@@ -26,7 +28,7 @@ internal static class SignalShapes
         ["MouthLowerDown"] = ["v2/MouthOpen"],
         ["MouthUpper"] = ["v2/MouthUpperX", "v2/MouthX"],
         ["MouthLower"] = ["v2/MouthLowerX", "v2/MouthX"],
-        ["MouthStretch"] = Sided("v2/MouthTightenerStretch"),
+        ["MouthStretch"] = [.. SadNames, .. Sided("v2/MouthTightenerStretch")],
         ["MouthTightener"] = Sided("v2/MouthTightenerStretch"),
         ["LipSuckUpper"] = ["v2/LipSuck", .. Sided("v2/LipSuckFunnelUpper")],
         ["LipSuckLower"] = ["v2/LipSuck", .. Sided("v2/LipSuckFunnelLower")],
@@ -48,11 +50,22 @@ internal static class SignalShapes
 
     private static readonly string[][] Names = BuildNames();
 
+    private static readonly string[] UpperLipLeft = WithoutMouthOpen(UnifiedExpressions.MouthUpperUpLeft);
+    private static readonly string[] UpperLipRight = WithoutMouthOpen(UnifiedExpressions.MouthUpperUpRight);
+
     private static readonly SignalGroup[] AllGroups = BuildGroups();
 
     public static IReadOnlyList<SignalGroup> Groups => AllGroups;
 
     public static string[] NamesOf(UnifiedExpressions shape) => Names[(int)shape];
+
+    public static string[] FillNamesOf(UnifiedExpressions shape) =>
+        shape == UnifiedExpressions.MouthUpperUpLeft ? UpperLipLeft :
+        shape == UnifiedExpressions.MouthUpperUpRight ? UpperLipRight :
+        NamesOf(shape);
+
+    private static string[] WithoutMouthOpen(UnifiedExpressions shape) =>
+        [.. NamesOf(shape).Where(name => !name.EndsWith("MouthOpen", StringComparison.Ordinal))];
 
     public static string[] NamesOf(UnifiedExpressions left, UnifiedExpressions right)
     {
@@ -95,6 +108,12 @@ internal static class SignalShapes
             if (Derived.TryGetValue(name, out string[]? exact))
             {
                 set.UnionWith(exact);
+            }
+
+            if (name.Length > signal.Length)
+            {
+                string opposite = name.EndsWith("Left", StringComparison.Ordinal) ? "Right" : "Left";
+                set.RemoveWhere(alias => alias.EndsWith(opposite, StringComparison.Ordinal));
             }
 
             result[i] = [.. set];
