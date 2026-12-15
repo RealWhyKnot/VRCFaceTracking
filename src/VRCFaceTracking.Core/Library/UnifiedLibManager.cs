@@ -110,9 +110,6 @@ public sealed partial class UnifiedLibManager : ILibManager
             return;
         }
 
-        LoadedModulesMetadata.Clear();
-        InitProgress.Begin();
-
         if (SandboxServer == null)
         {
             int[] reservedPorts = [9000, 9001];
@@ -121,6 +118,8 @@ public sealed partial class UnifiedLibManager : ILibManager
             server.OnPacketReceived += (in packet, in port) => HandlePacket(server, packet, port);
         }
 
+        LoadedModulesMetadata.Clear();
+        InitProgress.Begin();
         Interlocked.Increment(ref _initGeneration);
         _restartPolicy.ResetAll();
 
@@ -164,6 +163,7 @@ public sealed partial class UnifiedLibManager : ILibManager
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            InitProgress.Finish();
             LogModuleInitializationFailed(_logger, ex);
         }
     }

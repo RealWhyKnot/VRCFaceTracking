@@ -87,6 +87,7 @@ public class BaseParam<T> : Parameter where T : struct
 
     public override Parameter[] ResetParam(IReadOnlyList<IParameterDefinition> newParams)
     {
+        _lastValue = null;
         if (ParameterSenderService.AllParametersRelevantStatic)
         {
             Relevant = true;
