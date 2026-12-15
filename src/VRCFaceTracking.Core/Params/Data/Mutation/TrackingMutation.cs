@@ -29,6 +29,7 @@ public abstract class TrackingMutation
     public virtual bool IsActive { get; set; }
 
     private long _lastTriggeredTicks;
+    private bool _processing;
 
     [JsonIgnore]
     public virtual string StatusSummary => IsActive ? "Active" : "Off";
@@ -127,6 +128,20 @@ public abstract class TrackingMutation
 
     public virtual void Initialize(UnifiedTrackingData data)
     {
+    }
+
+    internal void ProcessFrame(ref UnifiedTrackingData data, bool enabled)
+    {
+        if (enabled && IsActive)
+        {
+            _processing = true;
+            MutateData(ref data);
+        }
+        else if (_processing)
+        {
+            _processing = false;
+            Initialize(data);
+        }
     }
 
     public abstract void MutateData(ref UnifiedTrackingData data);

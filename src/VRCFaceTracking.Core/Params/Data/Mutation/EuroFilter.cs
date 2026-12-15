@@ -7,7 +7,7 @@ internal struct EuroFilter
     private float _dxPrev;
     private bool _initialized;
 
-    public float Apply(float x, float dt, float twoPiDt, float minCutoff, float beta, float alphaDeriv, bool reset = false)
+    public float Apply(float x, float dt, float twoPiDt, float minCutoff, float beta, float alphaDeriv, float mix, bool reset)
     {
         if (!float.IsFinite(x))
         {
@@ -28,7 +28,8 @@ internal struct EuroFilter
         float edx = LowPass(ref _dxPrev, dx, alphaDeriv);
         float cutoff = minCutoff + (beta * MathF.Abs(edx));
 
-        return LowPass(ref _xPrev, x, Alpha(cutoff, twoPiDt));
+        float smoothed = LowPass(ref _xPrev, x, Alpha(cutoff, twoPiDt));
+        return mix == 1f ? smoothed : float.Lerp(x, smoothed, mix);
     }
 
     internal static float Alpha(float cutoff, float twoPiDt)
