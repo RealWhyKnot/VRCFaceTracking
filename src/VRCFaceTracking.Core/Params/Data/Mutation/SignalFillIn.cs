@@ -11,6 +11,7 @@ public sealed class SignalFillIn : TrackingMutation
     private const float ClosedBelow = 0.1f;
     private const float ClosedFullyBelow = 0.25f;
     private const float WideMargin = 0.05f;
+    private const float PartialFill = 0.5f;
 
     private AvatarPlan? _plan;
 
@@ -25,28 +26,18 @@ public sealed class SignalFillIn : TrackingMutation
 
     [MutationProperty("Cheek Squint to Eye Squint", true, Group = "Cheeks", Order = 10)]
     public bool CheekToEyeSquint { get; set; } = true;
-    [MutationProperty("Cheek Squint Strength", true, Group = "Cheeks", Indented = true, Order = 11, DependsOn = nameof(CheekToEyeSquint), Step = 0.05f)]
-    public float CheekStrength { get; set; } = 0.5f;
 
     [MutationProperty("Dimple to Smile", true, Group = "Mouth", Order = 20)]
     public bool DimpleToSmile { get; set; } = true;
-    [MutationProperty("Dimple Strength", true, Group = "Mouth", Indented = true, Order = 21, DependsOn = nameof(DimpleToSmile), Step = 0.05f)]
-    public float DimpleStrength { get; set; } = 1f;
 
     [MutationProperty("Nose Sneer and Upper Lip", true, Group = "Nose", Order = 30)]
     public bool NoseMouthFill { get; set; }
-    [MutationProperty("Nose Sneer and Upper Lip Strength", true, Group = "Nose", Indented = true, Order = 31, DependsOn = nameof(NoseMouthFill), Step = 0.05f)]
-    public float NoseMouthStrength { get; set; } = 0.5f;
 
     [MutationProperty("Brow Lowerer and Pinch", true, Group = "Brows", Order = 40)]
     public bool BrowFill { get; set; }
-    [MutationProperty("Brow Lowerer and Pinch Strength", true, Group = "Brows", Indented = true, Order = 41, DependsOn = nameof(BrowFill), Step = 0.05f)]
-    public float BrowStrength { get; set; } = 0.5f;
 
     [MutationProperty("Squint and Wide from Eyelids", true, Group = "Eyes", Order = 50)]
     public bool EyeLidFill { get; set; }
-    [MutationProperty("Squint and Wide from Eyelids Strength", true, Group = "Eyes", Indented = true, Order = 51, DependsOn = nameof(EyeLidFill), Step = 0.05f)]
-    public float EyeLidStrength { get; set; } = 0.5f;
 
     internal Func<AvatarParameterSnapshot?> CurrentAvatar { get; set; } = () => AvatarParameters.Current;
 
@@ -241,19 +232,15 @@ public sealed class SignalFillIn : TrackingMutation
         return false;
     }
 
-    private float StrengthOf(int feature)
+    private float StrengthOf(int feature) => feature switch
     {
-        float strength = feature switch
-        {
-            SignalRoute.CheekFeature when CheekToEyeSquint => CheekStrength,
-            SignalRoute.DimpleFeature when DimpleToSmile => DimpleStrength,
-            SignalRoute.NoseMouthFeature when NoseMouthFill => NoseMouthStrength,
-            SignalRoute.BrowFeature when BrowFill => BrowStrength,
-            SignalRoute.EyeLidFeature when EyeLidFill => EyeLidStrength,
-            _ => 0f,
-        };
-        return float.IsFinite(strength) ? Math.Clamp(strength, 0f, 1f) : 0f;
-    }
+        SignalRoute.CheekFeature when CheekToEyeSquint => PartialFill,
+        SignalRoute.DimpleFeature when DimpleToSmile => 1f,
+        SignalRoute.NoseMouthFeature when NoseMouthFill => PartialFill,
+        SignalRoute.BrowFeature when BrowFill => PartialFill,
+        SignalRoute.EyeLidFeature when EyeLidFill => PartialFill,
+        _ => 0f,
+    };
 
     private AvatarPlan PlanFor(AvatarParameterSnapshot avatar)
     {

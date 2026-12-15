@@ -1,15 +1,13 @@
 using System.Diagnostics;
-using Microsoft.Extensions.Logging;
-using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Params.Expressions;
 
 namespace VRCFaceTracking.Core.Params.Data.Mutation;
 
 [MutationCard(TrackingCard.Eyes)]
-public sealed partial class EyeAssists : TrackingMutation
+public sealed class EyeAssists : TrackingMutation
 {
     public override string Name => "Eye Assists";
-    public override string Description => "Gaze convergence fix, eye range limit, eye close assist, eyelid blend, eyelid sync with wink preservation, and force eyes closed.";
+    public override string Description => "Gaze convergence fix, eye range limit, eye close assist, and eyelid sync with wink preservation.";
     public override MutationPriority Priority => MutationPriority.Postprocessor;
     public override int Order => 10;
     public override int PageOrder => 0;
@@ -18,7 +16,7 @@ public sealed partial class EyeAssists : TrackingMutation
     [MutationProperty("Gaze Convergence Fix", true, Group = "Gaze", Order = 60)]
     public bool ConvergenceFix { get; set; }
     [MutationProperty("Convergence Strength", true, Group = "Gaze", Indented = true, Order = 61, DependsOn = nameof(ConvergenceFix), Step = 0.05f)]
-    public float ConvergenceStrength { get; set; } = 0.6f;
+    public float ConvergenceStrength { get; set; } = 1f;
 
     [MutationProperty("Limit Eye Range", true, Group = "Gaze", Order = 50)]
     public bool LimitEyeRange { get; set; }
@@ -32,46 +30,14 @@ public sealed partial class EyeAssists : TrackingMutation
     [MutationProperty("Close Assist Strength", true, Group = "Eyelids", Indented = true, Order = 21, DependsOn = nameof(CloseAssist), Step = 0.05f)]
     public float CloseAssistStrength { get; set; } = 0.6f;
 
-    [MutationProperty("Eyelid Blend", true, Group = "Eyelids", Order = 30, Advanced = true, Step = 0.05f)]
-    public float EyeLidBlend { get; set; }
-
     [MutationProperty("Eyelid Sync", true, Group = "Eyelids", Order = 10)]
     public bool EyelidSync { get; set; }
     [MutationProperty("Eyelid Sync Strength", true, Group = "Eyelids", Indented = true, Order = 11, DependsOn = nameof(EyelidSync), Step = 0.05f)]
-    public float SyncStrength { get; set; } = 0.7f;
+    public float SyncStrength { get; set; } = 1f;
     [MutationProperty("Sync to Most Open Eye", true, Group = "Eyelids", Indented = true, Order = 12, DependsOn = nameof(EyelidSync))]
     public bool SyncToMostOpen { get; set; }
     [MutationProperty("Preserve Winks", true, Group = "Eyelids", Indented = true, Order = 13, DependsOn = nameof(EyelidSync))]
-    public bool PreserveWinks { get; set; } = true;
-
-    [MutationProperty("Force Eyes Closed", true, Group = "Eyelids", Order = 40, Advanced = true, Developer = true)]
-    public bool ForceEyesClosed { get; set; }
-
-    internal const string CorrectorsSettingName = "Unified Correctors";
-
-    internal sealed class SavedEyelidBlend
-    {
-        public float? EyeLidBlend { get; set; }
-    }
-
-    internal async Task MoveEyelidBlendFromCorrectorsAsync(ILocalSettingsService settings, CancellationToken cancellationToken)
-    {
-        SavedEyelidBlend? saved = await settings.ReadSettingAsync<SavedEyelidBlend>(Name, defaultValue: null, forceLocal: true, cancellationToken).ConfigureAwait(false);
-        if (saved?.EyeLidBlend != null)
-        {
-            return;
-        }
-
-        SavedEyelidBlend? old = await settings.ReadSettingAsync<SavedEyelidBlend>(CorrectorsSettingName, defaultValue: null, forceLocal: true, cancellationToken).ConfigureAwait(false);
-        if (old?.EyeLidBlend is not { } blend)
-        {
-            return;
-        }
-
-        EyeLidBlend = blend;
-        await SaveAsync(cancellationToken).ConfigureAwait(false);
-        LogEyelidBlendMoved(Logger, blend, CorrectorsSettingName, Name);
-    }
+    public bool PreserveWinks { get; set; }
 
     private const double FullRangeRadians = Math.PI / 4;
     private const double RangeKneeShare = 0.75;
@@ -100,11 +66,6 @@ public sealed partial class EyeAssists : TrackingMutation
 
         bool match = EyelidSync && SyncStrength > 0f;
         bool wink = match && HeldWink(data.Eye.Left.Openness, data.Eye.Right.Openness, now, dt);
-        if (EyeLidBlend > 0f)
-        {
-            ApplyEyelidBlend(ref data, match, wink);
-        }
-
         if (ConvergenceFix && ConvergenceStrength > 0f)
         {
             ApplyConvergence(ref data);
@@ -132,49 +93,6 @@ public sealed partial class EyeAssists : TrackingMutation
         {
             ResetSync();
         }
-
-        if (ForceEyesClosed)
-        {
-            data.Eye.Left.Openness = 0f;
-            data.Eye.Right.Openness = 0f;
-            data.Eye.Left.Gaze.x = 0f;
-            data.Eye.Left.Gaze.y = 0f;
-            data.Eye.Right.Gaze.x = 0f;
-            data.Eye.Right.Gaze.y = 0f;
-            data.Shapes[(int)UnifiedExpressions.EyeWideLeft].Weight = 0f;
-            data.Shapes[(int)UnifiedExpressions.EyeWideRight].Weight = 0f;
-        }
-    }
-
-    private void ApplyEyelidBlend(ref UnifiedTrackingData data, bool match, bool wink)
-    {
-        if (!match)
-        {
-            BlendPair(ref data.Eye.Left.Openness, ref data.Eye.Right.Openness);
-            BlendShapes(ref data, UnifiedExpressions.EyeWideLeft, UnifiedExpressions.EyeWideRight);
-        }
-
-        if (!wink)
-        {
-            BlendShapes(ref data, UnifiedExpressions.EyeSquintLeft, UnifiedExpressions.EyeSquintRight);
-        }
-
-        BlendPair(ref data.Eye.Left.PupilDiameter_MM, ref data.Eye.Right.PupilDiameter_MM, float.MaxValue);
-        BlendShapes(ref data, UnifiedExpressions.BrowPinchLeft, UnifiedExpressions.BrowPinchRight);
-        BlendShapes(ref data, UnifiedExpressions.BrowLowererLeft, UnifiedExpressions.BrowLowererRight);
-        BlendShapes(ref data, UnifiedExpressions.BrowInnerUpLeft, UnifiedExpressions.BrowInnerUpRight);
-        BlendShapes(ref data, UnifiedExpressions.BrowOuterUpLeft, UnifiedExpressions.BrowOuterUpRight);
-    }
-
-    private void BlendShapes(ref UnifiedTrackingData data, UnifiedExpressions left, UnifiedExpressions right) =>
-        BlendPair(ref data.Shapes[(int)left].Weight, ref data.Shapes[(int)right].Weight);
-
-    private void BlendPair(ref float left, ref float right, float max = 1f)
-    {
-        float share = Math.Clamp(EyeLidBlend, 0f, 1f) * 0.5f;
-        float originalLeft = left;
-        left = Math.Clamp((left * (1f - share)) + (right * share), 0f, max);
-        right = Math.Clamp((right * (1f - share)) + (originalLeft * share), 0f, max);
     }
 
     private void ApplyConvergence(ref UnifiedTrackingData data)
@@ -281,7 +199,4 @@ public sealed partial class EyeAssists : TrackingMutation
         double alpha = 1.0 - Math.Exp(-dt / tau);
         return current + ((float)alpha * (target - current));
     }
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Moved Eyelid Blend {Blend} from {From} to {To}")]
-    private static partial void LogEyelidBlendMoved(ILogger logger, float blend, string from, string to);
 }

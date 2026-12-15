@@ -4,5 +4,4 @@ public enum MutationPropertyType
 {
     CheckBox,
     Slider,
-    TextBox,
 }

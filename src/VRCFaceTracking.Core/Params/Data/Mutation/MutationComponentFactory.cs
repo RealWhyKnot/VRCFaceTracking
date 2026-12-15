@@ -31,8 +31,6 @@ public static class MutationComponentFactory
                 ResolveCard(type, attribute.Card),
                 attribute.Order,
                 components.Count,
-                attribute.Advanced,
-                attribute.Developer,
                 attribute.DependsOn,
                 attribute.Step,
                 Confirm: false,
@@ -65,7 +63,6 @@ public static class MutationComponentFactory
             Refresh(mutation, bound);
         })
         {
-            IsDeveloper = attribute.Developer,
             Group = attribute.Group,
             Metadata = new MutationMetadata(
                 mutation,
@@ -73,8 +70,6 @@ public static class MutationComponentFactory
                 ResolveCard(mutation.GetType(), attribute.Card),
                 attribute.Order,
                 index,
-                attribute.Advanced,
-                attribute.Developer,
                 DependsOn: null,
                 Step: 0f,
                 attribute.Confirm,
@@ -123,7 +118,6 @@ public static class MutationComponentFactory
             attribute.Min,
             attribute.Max)
         {
-            IsDeveloper = attribute.Developer,
             Indented = attribute.Indented,
         };
 
@@ -155,6 +149,6 @@ public static class MutationComponentFactory
     {
         bool => MutationPropertyType.CheckBox,
         float => MutationPropertyType.Slider,
-        _ => MutationPropertyType.TextBox,
+        _ => throw new NotSupportedException($"Tracking settings cannot show a {value.GetType().Name}"),
     };
 }

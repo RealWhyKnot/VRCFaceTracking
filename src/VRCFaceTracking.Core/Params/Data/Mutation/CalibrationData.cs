@@ -35,13 +35,6 @@ public sealed class CalibrationData
         return Shapes;
     }
 
-    public void Clear()
-    {
-        Shapes = CreateShapes();
-        EyeOpennessLeft = CreateEye("EyeOpennessLeft");
-        EyeOpennessRight = CreateEye("EyeOpennessRight");
-    }
-
     private static CalibrationParameter CreateEye(string name) => new() { Name = name };
 
     private static CalibrationParameter CreateShape(int index) => new() { Name = ((UnifiedExpressions)index).ToString() };

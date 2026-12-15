@@ -20,8 +20,6 @@ public sealed class MouthBrowAssists : TrackingMutation
 
     [MutationProperty("Idle Mouth Auto-Close", true, Group = "Mouth", Order = 10)]
     public bool IdleMouthAutoClose { get; set; }
-    [MutationProperty("Idle Close Strength", true, Group = "Mouth", Indented = true, Order = 11, DependsOn = nameof(IdleMouthAutoClose), Step = 0.05f)]
-    public float IdleCloseStrength { get; set; } = 0.5f;
 
     internal Func<double> NowSeconds { get; set; } = () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
     private double _lastTime = -1;
@@ -41,7 +39,7 @@ public sealed class MouthBrowAssists : TrackingMutation
         _lastTime = now;
 
         float jaw = data.Shapes[(int)UnifiedExpressions.JawOpen].Weight;
-        if (!IdleMouthAutoClose || !(IdleCloseStrength > 0f) || jaw is not (>= 0.08f and <= 0.28f))
+        if (!IdleMouthAutoClose || jaw is not (>= 0.08f and <= 0.28f))
         {
             _idleSince = -1;
             return;
@@ -75,7 +73,7 @@ public sealed class MouthBrowAssists : TrackingMutation
         if (idle > DwellSeconds)
         {
             float fade = (float)Math.Min((idle - DwellSeconds) / FadeSeconds, 1d);
-            float keep = 1f - (fade * Math.Min(IdleCloseStrength, 1f));
+            float keep = 1f - fade;
             data.Shapes[(int)UnifiedExpressions.JawOpen].Weight *= keep;
             data.Shapes[(int)UnifiedExpressions.MouthClosed].Weight *= keep;
             MarkTriggered(IdleCloseFeature);

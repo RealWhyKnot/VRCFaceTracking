@@ -5,10 +5,7 @@ namespace VRCFaceTracking.Helpers;
 
 internal static class CalibrationHealthText
 {
-    private const int PinnedNoteMinimum = 10;
-    private const int PinnedNoteMaxAdjusted = 3;
-
-    public static string? Describe(CalibrationStatus status, bool showEyes)
+    public static string? Describe(CalibrationStatus status)
     {
         if (status.State == CalibrationState.Off || status.ActiveShapeCount <= 0)
         {
@@ -16,12 +13,7 @@ internal static class CalibrationHealthText
         }
 
         string text = Shapes(status);
-        if (showEyes && Eyes(status) is { } eyes)
-        {
-            text = Join(text, eyes);
-        }
-
-        return IsMostlyPinned(status) ? Join(text, Resources.CalibrationHealth_Pinned) : text;
+        return Eyes(status) is { } eyes ? Join(text, eyes) : text;
     }
 
     private static string Shapes(CalibrationStatus status) => status switch
@@ -38,10 +30,6 @@ internal static class CalibrationHealthText
         (_, true) => TrackingText.Format(Resources.CalibrationHealth_EyeRight, Percent(status.EyeRightMax)),
         _ => null,
     };
-
-    private static bool IsMostlyPinned(CalibrationStatus status) =>
-        status is { State: CalibrationState.Ready, PinnedHighCount: >= PinnedNoteMinimum, AdjustedShapeCount: <= PinnedNoteMaxAdjusted }
-        && status.PinnedHighCount * 4 >= status.LearnedShapeCount * 3;
 
     private static int Percent(float value) => (int)MathF.Round(Math.Clamp(value, 0f, 1f) * 100f);
 

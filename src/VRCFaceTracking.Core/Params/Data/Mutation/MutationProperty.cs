@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 
 namespace VRCFaceTracking.Core.Params.Data.Mutation;
 
@@ -58,15 +57,7 @@ public sealed class MutationProperty : IMutationComponent, INotifyPropertyChange
         set => Value = value;
     }
 
-    public string StringValue
-    {
-        get => Convert.ToString(_value, CultureInfo.InvariantCulture) ?? string.Empty;
-        set => Value = value;
-    }
-
     public string Name { get; }
-
-    public bool IsDeveloper { get; set; }
 
     public string? Group { get; set; }
 
@@ -94,7 +85,6 @@ public sealed class MutationProperty : IMutationComponent, INotifyPropertyChange
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(BoolValue));
         OnPropertyChanged(nameof(FloatValue));
-        OnPropertyChanged(nameof(StringValue));
     }
 
     private void OnPropertyChanged(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

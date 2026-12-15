@@ -43,7 +43,7 @@ Accent comes from the system accent brush.
 2. The control sits on the right edge of a row at least 40 high. Control height is 32.
 3. Turning an option on shows its indented controls directly below it.
 4. Short semibold captions at size 12 separate sections when the labels need context.
-5. "More settings" reveals advanced rows. An active advanced choice starts visible.
+5. Every setting is visible. Tuning values with one right answer are fixed in code and get no row.
 
 Disabled controls dim once. A group with active choices starts open and can be collapsed without pausing those choices.
 
@@ -53,8 +53,8 @@ Disabled controls dim once. A group with active choices starts open and can be c
 |---|---|
 | Paused | The master switch pauses the selected adjustments |
 | N on | The group has N selected adjustments |
-| Learning N% | Calibration is collecting movement samples |
-| Ready | Calibration has a learned range or a fill-in is ready |
+| Learning N% | Calibration has under a minute of movement for most active expressions |
+| Ready | Calibration has learned most active expressions or a fill-in is ready |
 | Filling in | A fill-in recently added motion |
 | Waiting for avatar | Avatar parameters are unavailable |
 | No matching gaps | The avatar has no gaps the selected fill-ins can address |
@@ -70,7 +70,8 @@ An off switch needs no extra label. A correction shows "Working now" when it cha
 - Each mutation declares its settings. Undeclared settings go under Other, just before Expression ranges.
 - Sliders snap to their step. Number fields clamp values and reject invalid input. Range sliders keep a minimum gap and never cross.
 - Expression ranges opens the first edited group, shows the changed count per group and offers reset actions only for changed values.
-- Developer mode reveals diagnostic controls. An active override remains available to turn off.
+- Calibration has a strength and a reset. It always learns, keeps peaks for hours of use and applies one gain to both sides of the face, so a smile keeps its shape.
+- A new setting needs a real trade-off that people choose differently. Otherwise pick the best value.
 - The page scrolls vertically and fits at 900×600 without horizontal clipping.
 
 ## Home

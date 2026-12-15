@@ -143,30 +143,6 @@
             </Grid>
         </DataTemplate>
 
-        <DataTemplate x:DataType="vm:TextRowViewModel">
-            <Grid Classes="tracking-row"
-                  ColumnDefinitions="*,Auto"
-                  IsVisible="{Binding IsVisible}"
-                  IsEnabled="{Binding IsEnabled}"
-                  ToolTip.Tip="{Binding Tip}">
-                <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{Binding Label}" />
-                <c:NumberField Grid.Column="1"
-                               Classes="tracking-number"
-                               IsVisible="{Binding IsInteger}"
-                               Minimum="{Binding Minimum}"
-                               Maximum="{Binding Maximum}"
-                               Step="1"
-                               Value="{Binding Number, Mode=TwoWay}"
-                               AutomationProperties.Name="{Binding Label}" />
-                <TextBox Grid.Column="1"
-                         Classes="tracking-text"
-                         IsVisible="{Binding !IsInteger}"
-                         MaxLength="6"
-                         Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                         AutomationProperties.Name="{Binding Label}" />
-            </Grid>
-        </DataTemplate>
-
         <DataTemplate x:DataType="vm:TrackingCardViewModel">
             <Border Classes="card tracking-card">
                 <StackPanel>
@@ -225,17 +201,6 @@
                         </StackPanel>
                         <ItemsControl Classes="tracking-sections" ItemsSource="{Binding MainSections}" IsVisible="{Binding ShowMainSections}" />
                     </StackPanel>
-                    <ToggleButton Classes="tracking-more"
-                                  IsVisible="{Binding HasMore}"
-                                  IsChecked="{Binding IsMoreOpen, Mode=TwoWay}"
-                                  AutomationProperties.Name="{Binding MoreLabel}">
-                        <StackPanel Classes="icon-label">
-                            <TextBlock Text="{Binding MoreLabel}" />
-                            <ui:SymbolIcon Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !IsMoreOpen}" />
-                            <ui:SymbolIcon Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding IsMoreOpen}" />
-                        </StackPanel>
-                    </ToggleButton>
-                    <ItemsControl Classes="tracking-sections tracking-more-sections" ItemsSource="{Binding MoreSections}" IsVisible="{Binding ShowMore}" />
                 </StackPanel>
             </Border>
         </DataTemplate>

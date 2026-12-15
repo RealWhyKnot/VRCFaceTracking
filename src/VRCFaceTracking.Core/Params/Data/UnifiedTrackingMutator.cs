@@ -248,24 +248,9 @@ public sealed partial class UnifiedTrackingMutator : ObservableObject
 
             mutation.Logger = _logger;
             mutation.LocalSettingsService = _localSettingsService;
-            if (mutation is EyeAssists eyeAssists)
-            {
-                await eyeAssists.MoveEyelidBlendFromCorrectorsAsync(_localSettingsService, cancellationToken).ConfigureAwait(false);
-            }
-
             if (mutation is Correctors correctors)
             {
                 await correctors.MoveCompensationFromAssistsAsync(_localSettingsService, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (mutation is ParameterAdjustment adjustment)
-            {
-                await adjustment.MigrateHeadRangesAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            if (mutation is Filter filter)
-            {
-                await filter.MigrateTimingDefaultsAsync(cancellationToken).ConfigureAwait(false);
             }
 
             mutation.CreateProperties();
