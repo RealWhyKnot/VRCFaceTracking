@@ -62,22 +62,7 @@ public sealed partial class ParameterSenderService : BackgroundService
     public static bool AllParametersRelevant
     {
         get => AllParametersRelevantStatic;
-        set
-        {
-            if (AllParametersRelevantStatic == value)
-            {
-                return;
-            }
-
-            AllParametersRelevantStatic = value;
-            SendQueue.Clear();
-            foreach (Parameter parameter in TrackingOutput.AllParameters)
-            {
-                parameter.ResetParam([]);
-            }
-
-            UnifiedTracking.MarkDataUpdated();
-        }
+        set => AvatarParameters.SetAllRelevant(value);
     }
 
     public ParameterSenderService(OscSendService sendService, UnifiedTrackingMutator mutator, ILogger<ParameterSenderService> logger)

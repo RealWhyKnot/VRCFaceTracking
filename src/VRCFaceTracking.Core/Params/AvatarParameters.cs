@@ -9,6 +9,8 @@ namespace VRCFaceTracking.Core.Params;
 internal static class AvatarParameters
 {
     private const int MaxAddressBytes = 1024;
+    private static readonly Lock RoutingLock = new();
+    private static IReadOnlyList<IParameterDefinition> CurrentDefinitions = [];
 
     private static readonly HashSet<Parameter> SentAlongsideNativeFaceTracking =
     [
@@ -27,7 +29,39 @@ internal static class AvatarParameters
 
     public static List<Parameter> Reset(IReadOnlyList<IParameterDefinition> offeredDefinitions, bool fullFaceTracking, List<string> leftToVrchat)
     {
-        IReadOnlyList<IParameterDefinition> definitions = [.. offeredDefinitions.Where(IsSendable)];
+        lock (RoutingLock)
+        {
+            CurrentDefinitions = [.. offeredDefinitions.Where(IsSendable)];
+            List<Parameter> relevant = Apply(CurrentDefinitions, fullFaceTracking, leftToVrchat);
+            Current = new AvatarParameterSnapshot(fullFaceTracking, relevant);
+            return relevant;
+        }
+    }
+
+    internal static void SetAllRelevant(bool enabled)
+    {
+        lock (RoutingLock)
+        {
+            if (ParameterSenderService.AllParametersRelevantStatic == enabled)
+            {
+                return;
+            }
+
+            ParameterSenderService.AllParametersRelevantStatic = enabled;
+            ParameterSenderService.Clear();
+            bool native = Current?.UsesNativeFaceTracking == true;
+            List<Parameter> relevant = Apply(CurrentDefinitions, native, leftToVrchat: null);
+            if (Current != null)
+            {
+                Current = new AvatarParameterSnapshot(native, relevant);
+            }
+
+            UnifiedTracking.DataArrived.Set();
+        }
+    }
+
+    private static List<Parameter> Apply(IReadOnlyList<IParameterDefinition> definitions, bool fullFaceTracking, List<string>? leftToVrchat)
+    {
         var relevant = new List<Parameter>();
         bool gate = fullFaceTracking && !ParameterSenderService.AllParametersRelevantStatic;
         foreach (Parameter parameter in TrackingOutput.AllParameters)
@@ -38,12 +72,11 @@ internal static class AvatarParameters
             relevant.AddRange(parameter.ResetParam(offered));
         }
 
-        if (gate)
+        if (gate && leftToVrchat != null)
         {
             leftToVrchat.AddRange(definitions.Where(IsLeftToVrchat).Select(definition => definition.Name).Distinct(StringComparer.Ordinal));
         }
 
-        Current = new AvatarParameterSnapshot(fullFaceTracking, relevant);
         return relevant;
     }
 
