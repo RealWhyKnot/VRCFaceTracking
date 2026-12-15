@@ -39,38 +39,39 @@ Accent comes from the system accent brush.
 
 ## Card anatomy
 
-1. Header: title (14 semibold) and one short line (12, dim) on the left; status chip and master switch on the right.
-2. Hairline divider.
-3. Rows: label on the left, one control on the right, 40 minimum height, 32 control height.
-4. Optional group captions inside a card (12 semibold).
-5. "More settings" toggle at the bottom for advanced rows, same left edge as the rows.
+1. A semibold title at size 14 sits on the left, with a short description at size 12 when needed. A switch controls one feature. A chevron opens independent choices without changing tracking.
+2. The control sits on the right edge of a row at least 40 high. Control height is 32.
+3. Turning an option on shows its indented controls directly below it.
+4. Short semibold captions at size 12 separate sections when the labels need context.
+5. "More settings" reveals advanced rows. An active advanced choice starts visible.
 
-Switches align to the card's right padding edge. Disabled dependents dim once; nested dimming never compounds.
+Disabled controls dim once. A group with active choices starts open and can be collapsed without pausing those choices.
 
 ## Status chips
 
 | State | Meaning |
 |---|---|
-| Off | Card switch is off |
-| Paused | Master switch is off |
-| N of M on | Some toggles in the card are on |
-| Learning N% | Calibration is collecting range |
-| Ready | Calibration has a learned range |
-| Filling in | A fill-in is currently adding motion |
-| Waiting for avatar | No avatar parameters yet |
+| Paused | The master switch pauses the selected adjustments |
+| N on | The group has N selected adjustments |
+| Learning N% | Calibration is collecting movement samples |
+| Ready | Calibration has a learned range or a fill-in is ready |
+| Filling in | A fill-in recently added motion |
+| Waiting for avatar | Avatar parameters are unavailable |
+| No matching gaps | The avatar has no gaps the selected fill-ins can address |
 
-Rows show a small state line only when it is true and useful ("Working now", "Always on", "Last active 2m ago", "Standing by"). A row that has never fired shows nothing negative.
+An off switch needs no extra label. A correction shows "Working now" when it changes output, then the time of its last change. "Standing by" means it has not changed output yet. Quiet mouth reports missing voice data or a muted microphone.
 
 ## Page rules
 
-- Title sits inside the shared max-width container.
-- The master switch is bound to the mutator's enabled state and labelled "Adjust tracking".
-- A live strip compares raw and adjusted values for eight channels, updated on a single UI timer only while the page is visible (about 16 Hz preview, about 2 Hz status).
-- Cards appear in a fixed order: Calibration, Smoothing, Eyes, Mouth, Fill-ins, Auto-fixes, Advanced.
-- Settings are placed by metadata on each mutation. A setting with no declaration lands in an "Other" group before Advanced.
-- Sliders snap to their step, number boxes clamp and reject junk, range sliders keep a minimum gap and never cross.
-- Developer-only rows appear only in developer mode, controlled from Settings.
-- At 900x600 nothing clips or spills; the page scrolls vertically.
+- The title sits inside the shared max-width container.
+- "Adjust tracking" pauses all adjustments while preserving the selected options.
+- A live strip compares raw and adjusted values for eight channels. A single timer updates preview at about 16 Hz and status at about 2 Hz while the page is visible. When an eye alignment correction is on, the corresponding meter shows the difference between the eyes.
+- The cards are Calibration, Smoothing, Eyes, Mouth, Fill-ins, Auto-fixes and Expression ranges, in that order. Opening a group never changes output. The first selection in an inactive group enables only that option.
+- Each mutation declares its settings. Undeclared settings go under Other, just before Expression ranges.
+- Sliders snap to their step. Number fields clamp values and reject invalid input. Range sliders keep a minimum gap and never cross.
+- Expression ranges opens the first edited group, shows the changed count per group and offers reset actions only for changed values.
+- Developer mode reveals diagnostic controls. An active override remains available to turn off.
+- The page scrolls vertically and fits at 900×600 without horizontal clipping.
 
 ## Home
 
@@ -91,17 +92,14 @@ Rows show a small state line only when it is true and useful ("Working now", "Al
 
 ## Settings
 
-- Cards in fixed order: Appearance, Connection, Startup and updates, Developer, About.
-- Connection holds send address, receive port and send port. Values commit when the field loses focus or on Enter. A bad value keeps the old setting and shows a red message beside the field. Ports accept 1 to 65535.
-- After the send port row comes a divider, then "External tracker input" with a switch. Its status line reads "Listening on port N" or "Receiving N packets per second" and is hidden when the switch is off.
-- When the switch is on, an "External input port" row appears with the same text field and inline error as the other ports. Out of range uses the standard port message. A port VRChat uses shows "Use a port VRChat does not use."
-- External input is off by default. Nothing binds until the switch is on, and it binds loopback only.
-- Received values only fill shapes and eye fields that no loaded module drives. A value not refreshed for 1 second is released back to neutral. Fill-ins and the avatar gap report treat an externally driven shape as provided.
-- Startup and updates is hidden when neither SteamVR nor update checks are available.
-- Developer has one Developer Mode switch in its header. When on, it reveals Logging and Troubleshooting groups. Troubleshooting actions stay disabled until "Enable repair tools" is on.
-- About shows the version, links to source, license and privacy policy, and a collapsible contributors list.
-- Camera streams no longer live in Settings.
-- Row descriptions are one short line. Fields share one width token; the address field is wider.
+- Appearance holds the theme selector in its header.
+- VRChat connection groups the send address and both ports in one row. Values commit on Enter or loss of focus. Invalid entries show an inline message and leave the last valid setting in effect. Ports accept 1 to 65535.
+- External tracker input defaults to off. Enabling it shows the listening status, packet rate and input port. The port must be distinct from both VRChat ports and only listens on loopback.
+- External input fills only shapes and eye fields that no loaded module drives. An input that stops updating for one second returns to neutral. The gap report, fill-ins and freeze detection account for external input.
+- Startup pairs the SteamVR launch and exit options. If SteamVR is offline the launch row explains how to change it. Update controls appear only on builds with an update channel. The card hides when neither feature is available.
+- Developer reveals logging and repair tools. Forced logging is shown as a status. The default folder needs no reset button.
+- Repair tools start locked. Locking them releases a temporary output override set here. Data resets require confirmation. Undo stays visible for a pending app reset even after the tools are locked.
+- About shows version, source, license, privacy policy and a collapsible contributors list.
 
 ## Copy
 

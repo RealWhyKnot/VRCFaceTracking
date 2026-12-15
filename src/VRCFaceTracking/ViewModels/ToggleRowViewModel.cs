@@ -22,19 +22,14 @@ internal sealed class ToggleRowViewModel : SettingRowViewModel
     private long _cachedTipTicks = long.MinValue;
     private string? _cachedTipText;
 
-    public ToggleRowViewModel(TrackingCardViewModel card, MutationProperty property, bool showsContinuousState)
+    public ToggleRowViewModel(TrackingCardViewModel card, MutationProperty property)
         : base(card, property)
     {
         _property = property;
         ReportsTriggers = Unit != null && Metadata != null && Unit.ReportsTriggers(Metadata.Key);
-        ShowsContinuousState = showsContinuousState && !ReportsTriggers;
     }
 
     public bool ReportsTriggers { get; }
-
-    public bool ShowsContinuousState { get; }
-
-    public bool IsTopLevel => DependsOn == null;
 
     public bool IsChecked
     {
@@ -46,25 +41,16 @@ internal sealed class ToggleRowViewModel : SettingRowViewModel
                 return;
             }
 
-            if (value && Unit != null && !UnitOn)
+            if (IsChoice)
             {
-                foreach (ToggleRowViewModel sibling in Card.Toggles)
-                {
-                    if (!ReferenceEquals(sibling, this) && ReferenceEquals(sibling.Unit, Unit) && sibling.IsTopLevel)
-                    {
-                        sibling._property.BoolValue = false;
-                    }
-                }
-
-                Unit.SetCardOn(Card.Card, enabled: true);
+                Card.SetChoice(this, value);
             }
-
-            _property.BoolValue = value;
-            Card.Refresh();
+            else
+            {
+                _property.BoolValue = value;
+            }
         }
     }
-
-    public override bool IsEnabled => Card.Page.MasterOn && Card.IsOn && (Parent == null || Parent.IsChecked);
 
     public bool HasState => StateText != null;
 
@@ -81,13 +67,16 @@ internal sealed class ToggleRowViewModel : SettingRowViewModel
         bool active = false;
         if (IsChecked && Card.IsOn && Card.Page.MasterOn)
         {
-            if (ReportsTriggers)
+            bool? muted = Unit is TrackingGlitchFixes fixes && string.Equals(Metadata?.Key, nameof(TrackingGlitchFixes.QuietMouth), StringComparison.Ordinal)
+                ? fixes.VoiceMuted
+                : false;
+            if (muted is not false)
+            {
+                text = muted == true ? Resources.TrackingRow_Muted : Resources.TrackingRow_WaitingForVoice;
+            }
+            else if (ReportsTriggers)
             {
                 (text, tip, active) = ResolveTriggerState(now);
-            }
-            else if (ShowsContinuousState)
-            {
-                text = Resources.TrackingRow_AlwaysOn;
             }
         }
 

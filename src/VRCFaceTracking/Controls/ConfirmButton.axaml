@@ -1,0 +1,22 @@
+<Button
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:VRCFaceTracking.Controls"
+    xmlns:s="using:VRCFaceTracking.Strings"
+    x:Class="VRCFaceTracking.Controls.ConfirmButton">
+    <Button.Flyout>
+        <Flyout Placement="BottomEdgeAlignedRight">
+            <StackPanel Classes="tracking-confirm" x:DataType="c:ConfirmButton">
+                <TextBlock Classes="tracking-confirm-text" Text="{Binding Prompt}" />
+                <StackPanel Classes="tracking-confirm-buttons">
+                    <Button Classes="tracking-confirm-cancel"
+                            Content="{x:Static s:Resources.TrackingAction_Cancel}"
+                            Click="Cancel_Click" />
+                    <Button Classes="accent tracking-confirm-run"
+                            Content="{Binding Content}"
+                            Click="Confirm_Click" />
+                </StackPanel>
+            </StackPanel>
+        </Flyout>
+    </Button.Flyout>
+</Button>

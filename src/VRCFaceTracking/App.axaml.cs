@@ -92,7 +92,7 @@ internal sealed partial class App : Application
             faTheme?.PreferSystemTheme = true;
         }
 
-        HandleResetFile(bootLogger);
+        AppDataReset.Apply(Core.Utils.PersistentDataDirectory, bootLogger);
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -208,47 +208,11 @@ internal sealed partial class App : Application
         }
     }
 
-    private static void HandleResetFile(ILogger bootLogger)
-    {
-        string resetFile = Path.Combine(Core.Utils.PersistentDataDirectory, "reset");
-        if (!File.Exists(resetFile))
-        {
-            return;
-        }
-
-        try
-        {
-            File.Delete(resetFile);
-
-            foreach (string file in Directory.EnumerateFiles(Core.Utils.PersistentDataDirectory, "*", SearchOption.AllDirectories))
-            {
-                try
-                {
-                    File.Delete(file);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    LogResetCouldNotDelete(bootLogger, file, e.Message);
-                }
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            LogResetCleanupFailed(bootLogger, e);
-        }
-    }
-
     [LoggerMessage(Level = LogLevel.Debug, Message = "App constructing")]
     private static partial void LogAppConstructing(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Host built")]
     private static partial void LogHostBuilt(ILogger logger);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Reset could not delete {File}: {Message}")]
-    private static partial void LogResetCouldNotDelete(ILogger logger, string file, string message);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Reset cleanup failed")]
-    private static partial void LogResetCleanupFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Unhandled exception on the UI thread")]
     private static partial void LogUnhandledUiThreadException(ILogger logger, Exception exception);

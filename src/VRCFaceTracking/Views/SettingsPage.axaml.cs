@@ -25,7 +25,11 @@ internal sealed partial class SettingsPage : UserControl, INotifyNavigated
         DataContext = Ioc.Default.GetRequiredService<SettingsViewModel>();
         SyncThemeCombo();
         _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _statusTimer.Tick += (_, _) => ViewModel.RefreshExternalOsc();
+        _statusTimer.Tick += (_, _) =>
+        {
+            ViewModel.RefreshExternalOsc();
+            ViewModel.RefreshOpenVrState(initialize: false);
+        };
     }
 
     public void OnNavigatedFrom() => _statusTimer.Stop();
@@ -124,12 +128,6 @@ internal sealed partial class SettingsPage : UserControl, INotifyNavigated
             LogChangingLogFolderFailed(Ioc.Default.GetRequiredService<ILoggerFactory>().CreateLogger<SettingsPage>(), ex);
         }
     }
-
-    private async void ForceReInit_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await ViewModel.RiskySettings.ForceReInitAsync(CancellationToken.None);
-
-    private void ResetVRCFT_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ViewModel.RiskySettings.ResetVRCFT();
-
-    private void ResetAvatarConfig_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ViewModel.RiskySettings.ResetAvatarOscManifests();
 
     private async void Link_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

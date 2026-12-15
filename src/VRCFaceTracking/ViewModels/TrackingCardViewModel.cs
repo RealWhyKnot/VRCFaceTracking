@@ -28,7 +28,8 @@ internal sealed class TrackingCardViewModel : ObservableObject
     private string? _cachedLearningText;
     private int _cachedChangedCount = -1;
     private string? _cachedChangedText;
-    private (int On, int Total) _cachedCountKey = (-1, -1);
+    private bool? _expanded;
+    private int _cachedOnCount = -1;
     private string? _cachedCountText;
     private AvatarGapReport? _cachedGapReport;
     private string? _cachedGapNote;
@@ -44,8 +45,9 @@ internal sealed class TrackingCardViewModel : ObservableObject
         Title = TrackingText.Get($"TrackingCard_{card}_Title", fallbackTitle);
         Description = TrackingText.Get($"TrackingCard_{card}_Description", units.Count == 1 ? units[0].Description : string.Empty);
         SwitchName = TrackingText.Format(Resources.TrackingCard_SwitchName, Title);
-        CollapsesAll = card == TrackingCard.Advanced;
         BuildRows();
+        SelectedRangeGroup = RangeGroups.Find(group => group.ChangedCount > 0) ?? RangeGroups.FirstOrDefault();
+        IsMoreOpen = Rows.Exists(row => row.IsAdvanced && row.IsSelected);
         RefreshStatus(DateTimeOffset.UtcNow);
     }
 
@@ -61,11 +63,29 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     public bool HasDescription => Description.Length > 0;
 
-    public bool ShowDescription => HasDescription && !HasNote;
+    public bool ShowDescription => HasDescription && !HasNote && (!IsGroup || !IsExpanded);
 
     public string SwitchName { get; }
 
-    public bool CollapsesAll { get; }
+    public List<SettingSectionViewModel> RangeGroups { get; } = [];
+
+    public bool HasRangeGroups => RangeGroups.Count > 0;
+
+    public bool ShowMainSections => !HasRangeGroups || RangeGroups.Exists(group => group.ChangedCount > 0);
+
+    public SettingSectionViewModel? SelectedRangeGroup
+    {
+        get;
+        set
+        {
+            if (SetProperty(ref field, value))
+            {
+                OnPropertyChanged(nameof(SelectedRangeRows));
+            }
+        }
+    }
+
+    public IReadOnlyList<SettingRowViewModel> SelectedRangeRows => SelectedRangeGroup?.Rows ?? [];
 
     public List<SettingRowViewModel> Rows { get; } = [];
 
@@ -75,13 +95,20 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     public List<SettingSectionViewModel> MoreSections { get; } = [];
 
+    public bool IsGroup => Card is TrackingCard.Eyes or TrackingCard.Mouth or TrackingCard.FillIns or TrackingCard.AutoFixes;
+
     public bool IsOn
     {
         get
         {
-            foreach (TrackingMutation unit in Units)
+            if (IsGroup)
             {
-                if (unit.IsCardOn(Card))
+                return Rows.Exists(row => row.IsSelected);
+            }
+
+            for (int i = 0; i < Units.Count; i++)
+            {
+                if (Units[i].IsCardOn(Card))
                 {
                     return true;
                 }
@@ -89,9 +116,10 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
             return false;
         }
+
         set
         {
-            if (value == IsOn)
+            if (IsGroup || value == IsOn)
             {
                 return;
             }
@@ -103,6 +131,54 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
             Refresh();
         }
+    }
+
+    public bool IsExpanded
+    {
+        get => _expanded ?? IsOn;
+        set
+        {
+            if (SetProperty(ref _expanded, value))
+            {
+                OnPropertyChanged(nameof(ShowSettings));
+                OnPropertyChanged(ShowDescriptionArgs);
+                OnPropertyChanged(HasMoreArgs);
+                OnPropertyChanged(ShowMoreArgs);
+            }
+        }
+    }
+
+    public bool ShowSettings => IsGroup ? IsExpanded : IsOn;
+
+    public bool ShowChip => IsOn && (IsGroup || Card is TrackingCard.Calibration or TrackingCard.Advanced);
+
+    public void SetChoice(SettingRowViewModel choice, object value)
+    {
+        if (choice.Unit is not { } unit || choice.Component is not MutationProperty property)
+        {
+            return;
+        }
+
+        IsExpanded = true;
+        if (!choice.UnitOn)
+        {
+            foreach (SettingRowViewModel sibling in Rows)
+            {
+                if (sibling != choice && sibling.IsChoice && sibling.Unit == unit && sibling.Component is MutationProperty other)
+                {
+                    other.Value = other.Type == MutationPropertyType.CheckBox ? false : 0f;
+                }
+            }
+        }
+
+        property.Value = value;
+        bool enabled = Rows.Exists(row => row.Unit == unit && row.HasSelection);
+        if (choice.UnitOn != enabled)
+        {
+            unit.SetCardOn(Card, enabled);
+        }
+
+        Refresh();
     }
 
     public bool CanToggle => Page.MasterOn;
@@ -119,7 +195,7 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     public bool ShowProgress { get; private set; }
 
-    public bool HasMore => MoreSections.Exists(section => section.IsVisible);
+    public bool HasMore => ShowSettings && MoreSections.Exists(section => section.IsVisible);
 
     public bool ShowMore => HasMore && IsMoreOpen;
 
@@ -140,13 +216,15 @@ internal sealed class TrackingCardViewModel : ObservableObject
         }
     }
 
-    public string MoreLabel => CollapsesAll
-        ? IsMoreOpen ? Resources.TrackingCard_HideRanges : Resources.TrackingCard_ShowRanges
-        : IsMoreOpen ? Resources.TrackingCard_Fewer : Resources.TrackingCard_More;
+    public string MoreLabel => IsMoreOpen ? Resources.TrackingCard_Fewer : Resources.TrackingCard_More;
 
     public void Refresh()
     {
         OnPropertyChanged(IsOnArgs);
+        OnPropertyChanged(nameof(IsExpanded));
+        OnPropertyChanged(nameof(ShowSettings));
+        OnPropertyChanged(nameof(ShowChip));
+        OnPropertyChanged(ShowDescriptionArgs);
         OnPropertyChanged(CanToggleArgs);
         foreach (SettingRowViewModel row in Rows)
         {
@@ -179,6 +257,12 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
         OnPropertyChanged(HasMoreArgs);
         OnPropertyChanged(ShowMoreArgs);
+    }
+
+    public void RefreshRanges()
+    {
+        OnPropertyChanged(nameof(ShowMainSections));
+        RefreshStatus();
     }
 
     public void RefreshStatus() => RefreshStatus(DateTimeOffset.UtcNow);
@@ -325,12 +409,13 @@ internal sealed class TrackingCardViewModel : ObservableObject
             : (Resources.TrackingChip_Off, ChipKind.Neutral, 0, false);
     }
 
-    private static (string Text, ChipKind Kind, double Progress, bool ShowProgress) FillChip(FillInState state) => state switch
+    private (string Text, ChipKind Kind, double Progress, bool ShowProgress) FillChip(FillInState state) => state switch
     {
         FillInState.WaitingForAvatar => (Resources.TrackingChip_WaitingForAvatar, ChipKind.Neutral, 0, false),
         FillInState.NativeFaceTracking => (Resources.TrackingChip_PausedForVrChat, ChipKind.Neutral, 0, false),
         FillInState.NotNeeded => (Resources.TrackingChip_NotNeeded, ChipKind.Neutral, 0, false),
-        FillInState.Filling => (Resources.TrackingChip_Filling, ChipKind.Success, 0, false),
+        FillInState.Filling when Toggles.Exists(toggle => toggle.IsStateActive) => (Resources.TrackingChip_Filling, ChipKind.Success, 0, false),
+        FillInState.Filling => (Resources.TrackingChip_Ready, ChipKind.Neutral, 0, false),
         FillInState.Off => (Resources.TrackingChip_Off, ChipKind.Neutral, 0, false),
         _ => (Resources.TrackingChip_Off, ChipKind.Neutral, 0, false),
     };
@@ -362,38 +447,31 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     private (string Text, ChipKind Kind, double Progress, bool ShowProgress) CountChip()
     {
-        int total = 0;
-        int on = 0;
-        foreach (ToggleRowViewModel toggle in Toggles)
-        {
-            if (toggle.IsTopLevel && toggle.IsVisible)
-            {
-                total++;
-                if (toggle.IsChecked)
-                {
-                    on++;
-                }
-            }
-        }
-
-        if (total == 0)
+        if (!IsGroup)
         {
             return (Resources.TrackingChip_On, ChipKind.Success, 0, false);
         }
 
-        (int On, int Total) countKey = (on, total);
-        if (_cachedCountKey != countKey || _cachedCountText is null)
+        int on = 0;
+        foreach (SettingRowViewModel row in Rows)
         {
-            _cachedCountKey = countKey;
-            _cachedCountText = TrackingText.Format(Resources.TrackingChip_Count, on, total);
+            if (row.IsSelected)
+            {
+                on++;
+            }
         }
 
-        return (_cachedCountText, on > 0 ? ChipKind.Success : ChipKind.Neutral, 0, false);
+        if (_cachedOnCount != on || _cachedCountText is null)
+        {
+            _cachedOnCount = on;
+            _cachedCountText = TrackingText.Format(Resources.TrackingChip_Count, on);
+        }
+
+        return (_cachedCountText, ChipKind.Success, 0, false);
     }
 
     private void BuildRows()
     {
-        bool titled = Card is TrackingCard.Eyes or TrackingCard.Advanced or TrackingCard.Other;
         foreach ((SettingRowViewModel row, string? group) in CollectRows())
         {
             Rows.Add(row);
@@ -402,13 +480,16 @@ internal sealed class TrackingCardViewModel : ObservableObject
                 Toggles.Add(toggle);
             }
 
-            List<SettingSectionViewModel> area = CollapsesAll || row.IsAdvanced ? MoreSections : MainSections;
+            List<SettingSectionViewModel> area = row is RangeRowViewModel && Card == TrackingCard.Advanced
+                ? RangeGroups
+                : row.IsAdvanced ? MoreSections : MainSections;
             string key = group ?? string.Empty;
             SettingSectionViewModel? section = area.Find(candidate => string.Equals(candidate.Key, key, StringComparison.Ordinal));
             if (section == null)
             {
+                bool titled = Card is TrackingCard.Advanced or TrackingCard.Other || (Card == TrackingCard.Eyes && group is "Gaze");
                 string? title = titled && group != null ? SectionTitle(group) : null;
-                section = new SettingSectionViewModel(key, title, isCollapsible: Card == TrackingCard.Advanced);
+                section = new SettingSectionViewModel(key, title);
                 area.Add(section);
             }
 
@@ -470,7 +551,8 @@ internal sealed class TrackingCardViewModel : ObservableObject
     {
         MutationRangeProperty range => new RangeRowViewModel(this, range),
         MutationAction action => new ActionRowViewModel(this, action),
-        MutationProperty { Type: MutationPropertyType.CheckBox } toggle => new ToggleRowViewModel(this, toggle, Card == TrackingCard.AutoFixes),
+        MutationProperty { Metadata: { Owner: EyeAssists, Key: nameof(EyeAssists.SyncToMostOpen) } } target => new EyelidTargetRowViewModel(this, target),
+        MutationProperty { Type: MutationPropertyType.CheckBox } toggle => new ToggleRowViewModel(this, toggle),
         MutationProperty { Type: MutationPropertyType.Slider } slider => new SliderRowViewModel(this, slider),
         MutationProperty text => new TextRowViewModel(this, text),
         _ => null,

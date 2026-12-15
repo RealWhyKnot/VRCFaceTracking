@@ -2,6 +2,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="using:FluentAvalonia.UI.Controls"
+    xmlns:c="using:VRCFaceTracking.Controls"
     xmlns:s="using:VRCFaceTracking.Strings"
     xmlns:vm="using:VRCFaceTracking.ViewModels"
     x:DataType="vm:SettingsViewModel"
@@ -9,15 +10,17 @@
 
     <UserControl.DataTemplates>
         <DataTemplate x:DataType="vm:OscFieldViewModel">
-            <StackPanel Classes="tracking-controls">
-                <TextBlock Classes="field-error"
+            <StackPanel Classes="tracking-label" VerticalAlignment="Top" ToolTip.Tip="{Binding Tip}">
+                <TextBlock Classes="tracking-row-label" Text="{Binding Label}" />
+                <TextBox Classes="connection-field"
+                         Classes.invalid="{Binding HasError}"
+                         Watermark="{Binding Watermark}"
+                         Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.Name="{Binding Label}"
+                         KeyDown="Field_KeyDown" />
+                <TextBlock Classes="field-error" HorizontalAlignment="Left" TextAlignment="Left"
                            Text="{Binding Error}"
                            IsVisible="{Binding HasError}" />
-                <TextBox Classes="tracking-text settings-field"
-                         Classes.invalid="{Binding HasError}"
-                         MaxLength="5"
-                         Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                         KeyDown="Field_KeyDown" />
             </StackPanel>
         </DataTemplate>
     </UserControl.DataTemplates>
@@ -27,26 +30,18 @@
             <TextBlock Classes="page-title" Text="{x:Static s:Resources.Settings_Title}" />
 
             <Border Classes="card tracking-card">
-                <StackPanel>
-                    <Grid Classes="tracking-card-header" ColumnDefinitions="*">
-                        <StackPanel Classes="tracking-label">
-                            <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.Appearance_Text}" />
-                        </StackPanel>
-                    </Grid>
-                    <Border Classes="tracking-divider" />
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <StackPanel Grid.Column="0" Classes="tracking-label">
-                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ThemeSettings_Header}" />
-                        </StackPanel>
-                        <ComboBox Grid.Column="1" x:Name="ThemeCombo" Classes="settings-field"
-                                  SelectionChanged="ThemeCombo_SelectionChanged"
-                                  AutomationProperties.Name="{x:Static s:Resources.ThemeSettings_Header}">
-                            <ComboBoxItem Content="{x:Static s:Resources.Settings_Theme_Light_Content}" Tag="Light" />
-                            <ComboBoxItem Content="{x:Static s:Resources.Settings_Theme_Dark_Content}" Tag="Dark" />
-                            <ComboBoxItem Content="{x:Static s:Resources.Settings_Theme_Default_Content}" Tag="Default" />
-                        </ComboBox>
-                    </Grid>
-                </StackPanel>
+                <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto">
+                    <StackPanel Classes="tracking-label">
+                        <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.Appearance_Text}" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" x:Name="ThemeCombo" Classes="settings-field"
+                              SelectionChanged="ThemeCombo_SelectionChanged"
+                              AutomationProperties.Name="{x:Static s:Resources.ThemeSettings_Header}">
+                        <ComboBoxItem Content="{x:Static s:Resources.Settings_Theme_Light_Content}" Tag="Light" />
+                        <ComboBoxItem Content="{x:Static s:Resources.Settings_Theme_Dark_Content}" Tag="Dark" />
+                        <ComboBoxItem Content="{x:Static s:Resources.Settings_Theme_Default_Content}" Tag="Default" />
+                    </ComboBox>
+                </Grid>
             </Border>
 
             <Border Classes="card tracking-card">
@@ -54,56 +49,13 @@
                     <Grid Classes="tracking-card-header" ColumnDefinitions="*">
                         <StackPanel Classes="tracking-label">
                             <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.Settings_Connection_Title}" />
-                            <TextBlock Classes="tracking-card-description" Text="{x:Static s:Resources.Settings_Connection_Description}" />
                         </StackPanel>
                     </Grid>
                     <Border Classes="tracking-divider" />
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.OscAddressLabel}" />
-                        <StackPanel Grid.Column="1" Classes="tracking-controls">
-                            <TextBlock Classes="field-error"
-                                       Text="{Binding AddressField.Error}"
-                                       IsVisible="{Binding AddressField.HasError}" />
-                            <TextBox Classes="tracking-text settings-field wide"
-                                     Classes.invalid="{Binding AddressField.HasError}"
-                                     Watermark="127.0.0.1"
-                                     ToolTip.Tip="{x:Static s:Resources.OscAddressTooltip}"
-                                     Text="{Binding AddressField.Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                     AutomationProperties.Name="{x:Static s:Resources.OscAddressLabel}"
-                                     KeyDown="Field_KeyDown" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.OscInPortLabel}"
-                                   ToolTip.Tip="{x:Static s:Resources.OscInPortTooltip}" />
-                        <StackPanel Grid.Column="1" Classes="tracking-controls">
-                            <TextBlock Classes="field-error"
-                                       Text="{Binding InPortField.Error}"
-                                       IsVisible="{Binding InPortField.HasError}" />
-                            <TextBox Classes="tracking-text settings-field"
-                                     Classes.invalid="{Binding InPortField.HasError}"
-                                     MaxLength="5"
-                                     ToolTip.Tip="{x:Static s:Resources.OscInPortTooltip}"
-                                     Text="{Binding InPortField.Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                     AutomationProperties.Name="{x:Static s:Resources.OscInPortLabel}"
-                                     KeyDown="Field_KeyDown" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.OscOutPortLabel}"
-                                   ToolTip.Tip="{x:Static s:Resources.OscOutPortTooltip}" />
-                        <StackPanel Grid.Column="1" Classes="tracking-controls">
-                            <TextBlock Classes="field-error"
-                                       Text="{Binding OutPortField.Error}"
-                                       IsVisible="{Binding OutPortField.HasError}" />
-                            <TextBox Classes="tracking-text settings-field"
-                                     Classes.invalid="{Binding OutPortField.HasError}"
-                                     MaxLength="5"
-                                     ToolTip.Tip="{x:Static s:Resources.OscOutPortTooltip}"
-                                     Text="{Binding OutPortField.Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                     AutomationProperties.Name="{x:Static s:Resources.OscOutPortLabel}"
-                                     KeyDown="Field_KeyDown" />
-                        </StackPanel>
+                    <Grid Classes="tracking-row" ColumnDefinitions="2*,*,*">
+                        <ContentControl Content="{Binding AddressField}" Classes="connection-field" />
+                        <ContentControl Grid.Column="1" Content="{Binding InPortField}" Classes="connection-field" />
+                        <ContentControl Grid.Column="2" Content="{Binding OutPortField}" Classes="connection-field" />
                     </Grid>
                     <Border Classes="tracking-divider" />
                     <Grid Classes="tracking-row" ColumnDefinitions="*,Auto"
@@ -127,7 +79,6 @@
                                        IsVisible="{Binding ExternalOscPortField.HasError}" />
                             <TextBox Classes="tracking-text settings-field"
                                      Classes.invalid="{Binding ExternalOscPortField.HasError}"
-                                     MaxLength="5"
                                      ToolTip.Tip="{x:Static s:Resources.ExternalOsc_PortTooltip}"
                                      Text="{Binding ExternalOscPortField.Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                                      AutomationProperties.Name="{x:Static s:Resources.ExternalOsc_PortLabel}"
@@ -141,29 +92,31 @@
                 <StackPanel>
                     <Grid Classes="tracking-card-header" ColumnDefinitions="*">
                         <StackPanel Classes="tracking-label">
-                            <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.Settings_Startup_Title}" />
+                            <TextBlock Classes="tracking-card-title" Text="{Binding StartupTitle}" />
                         </StackPanel>
                     </Grid>
                     <Border Classes="tracking-divider" />
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto" IsVisible="{Binding IsOpenVRSupported}"
-                          ToolTip.Tip="{x:Static s:Resources.AutoStartSettingsTooltip}">
-                        <StackPanel Grid.Column="0" Classes="tracking-label">
-                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.AutoStartSettings_Header}" />
-                            <TextBlock Classes="tracking-row-state" Text="{Binding AutoStartDescription}" />
-                        </StackPanel>
-                        <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
-                                      IsChecked="{Binding AutoStart, Mode=TwoWay}"
-                                      IsEnabled="{Binding IsOpenVREnabled}"
-                                      AutomationProperties.Name="{x:Static s:Resources.AutoStartSettings_Header}" />
-                    </Grid>
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto" IsVisible="{Binding IsOpenVRSupported}">
-                        <StackPanel Grid.Column="0" Classes="tracking-label">
-                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ExitWithSteamVrHeader}" />
-                            <TextBlock Classes="tracking-row-state" Text="{x:Static s:Resources.ExitWithSteamVrDescription}" />
-                        </StackPanel>
-                        <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
-                                      IsChecked="{Binding ExitWithSteamVr, Mode=TwoWay}"
-                                      AutomationProperties.Name="{x:Static s:Resources.ExitWithSteamVrHeader}" />
+                    <Grid Classes="tracking-row" ColumnDefinitions="*,*" IsVisible="{Binding IsOpenVRSupported}">
+                        <Grid Classes="tracking-row" ColumnDefinitions="*,Auto"
+                              ToolTip.Tip="{x:Static s:Resources.AutoStartSettingsTooltip}">
+                            <StackPanel Grid.Column="0" Classes="tracking-label">
+                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.AutoStartSettings_Header}" />
+                                <TextBlock Classes="tracking-row-state" Text="{x:Static s:Resources.AutoStartSettingsUnavailableDescription}"
+                                           IsVisible="{Binding !IsOpenVREnabled}" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
+                                          IsChecked="{Binding AutoStart, Mode=TwoWay}"
+                                          IsVisible="{Binding IsOpenVREnabled}"
+                                          AutomationProperties.Name="{x:Static s:Resources.AutoStartSettings_Header}" />
+                        </Grid>
+                        <Grid Grid.Column="1" Classes="tracking-row" ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Classes="tracking-label">
+                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ExitWithSteamVrHeader}" />
+                            </StackPanel>
+                            <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
+                                          IsChecked="{Binding ExitWithSteamVr, Mode=TwoWay}"
+                                          AutomationProperties.Name="{x:Static s:Resources.ExitWithSteamVrHeader}" />
+                        </Grid>
                     </Grid>
                     <Grid Classes="tracking-row" ColumnDefinitions="*,Auto" IsVisible="{Binding IsUpdateCheckAvailable}">
                         <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.UpdatesHeader}" />
@@ -202,7 +155,7 @@
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
                                           IsChecked="{Binding VerboseLogging, Mode=TwoWay}"
-                                          IsEnabled="{Binding IsVerboseToggleEnabled}"
+                                          IsVisible="{Binding IsVerboseToggleEnabled}"
                                           AutomationProperties.Name="{x:Static s:Resources.VerboseLoggingHeader}" />
                         </Grid>
                         <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
@@ -217,12 +170,10 @@
                             <StackPanel Grid.Column="0" Classes="tracking-label">
                                 <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.LogFilesToKeepHeader}" />
                             </StackPanel>
-                            <NumericUpDown Grid.Column="1" Classes="settings-field"
+                            <c:NumberField Grid.Column="1" Classes="tracking-number"
                                            Minimum="1"
                                            Maximum="200"
-                                           Increment="1"
-                                           FormatString="0"
-                                           VerticalAlignment="Center"
+                                           Step="1"
                                            Value="{Binding LogFilesToKeep, Mode=TwoWay}"
                                            AutomationProperties.Name="{x:Static s:Resources.LogFilesToKeepHeader}" />
                         </Grid>
@@ -239,96 +190,90 @@
                                 <Button Classes="tracking-action"
                                         Content="{x:Static s:Resources.LogFolderResetContent}"
                                         Command="{Binding ResetLogDirectoryCommand}"
-                                        IsEnabled="{Binding HasCustomLogFolder}" />
+                                        IsVisible="{Binding HasCustomLogFolder}" />
                                 <Button Classes="tracking-action"
                                         Content="{x:Static s:Resources.OpenLogsButtonContent}"
                                         Command="{Binding OpenLogsCommand}" />
                             </StackPanel>
                         </Grid>
-
-                        <TextBlock Classes="tracking-section-title settings-group" Text="{x:Static s:Resources.Settings_Troubleshooting_Title}" />
-                        <Grid Classes="tracking-row" ColumnDefinitions="*,Auto" ToolTip.Tip="{x:Static s:Resources.Settings_Troubleshooting_Tooltip}">
-                            <StackPanel Grid.Column="0" Classes="tracking-label">
-                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.Settings_Troubleshooting_Enable}" />
-                                <TextBlock Classes="tracking-row-state" Text="{x:Static s:Resources.Settings_Troubleshooting_EnableDescription}" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
-                                          IsChecked="{Binding RiskySettings.Enabled, Mode=TwoWay}"
-                                          AutomationProperties.Name="{x:Static s:Resources.Settings_Troubleshooting_Enable}" />
-                        </Grid>
-                        <Grid Classes="tracking-row indented" ColumnDefinitions="*,Auto"
-                              IsEnabled="{Binding RiskySettings.Enabled}"
-                              ToolTip.Tip="{x:Static s:Resources.ForceRelevancyTooltip}">
-                            <StackPanel Grid.Column="0" Classes="tracking-label">
-                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ForceRelevancyToggle_Header}" />
-                            </StackPanel>
-                            <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
-                                          IsChecked="{Binding RiskySettings.AllRelevantDebug, Mode=TwoWay}"
-                                          AutomationProperties.Name="{x:Static s:Resources.ForceRelevancyToggle_Header}" />
-                        </Grid>
-                        <Grid Classes="tracking-row indented" ColumnDefinitions="*,Auto" IsEnabled="{Binding RiskySettings.Enabled}">
-                            <StackPanel Grid.Column="0" Classes="tracking-label">
-                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ForceReInitButton_Header}" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Classes="tracking-action"
-                                    Content="{x:Static s:Resources.ReInitButton_Content}"
-                                    Click="ForceReInit_Click"
-                                    AutomationProperties.Name="{x:Static s:Resources.ForceReInitButton_Header}" />
-                        </Grid>
-                        <Grid Classes="tracking-row indented" ColumnDefinitions="*,Auto" IsEnabled="{Binding RiskySettings.Enabled}">
-                            <StackPanel Grid.Column="0" Classes="tracking-label">
-                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ResetVRCFTButton_Header}" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Classes="tracking-action"
-                                    Content="{x:Static s:Resources.ResetButton_Content}"
-                                    Click="ResetVRCFT_Click"
-                                    AutomationProperties.Name="{x:Static s:Resources.ResetVRCFTButton_Header}" />
-                        </Grid>
-                        <Grid Classes="tracking-row indented" ColumnDefinitions="*,Auto" IsEnabled="{Binding RiskySettings.Enabled}">
-                            <StackPanel Grid.Column="0" Classes="tracking-label">
-                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ResetAvatarConfButton_Header}" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Classes="tracking-action"
-                                    Content="{x:Static s:Resources.ResetButton_Content}"
-                                    Click="ResetAvatarConfig_Click"
-                                    AutomationProperties.Name="{x:Static s:Resources.ResetAvatarConfButton_Header}" />
-                        </Grid>
                     </StackPanel>
                 </StackPanel>
             </Border>
 
+            <Border Classes="card tracking-card" IsVisible="{Binding Developer.Enabled}">
+                <StackPanel>
+                    <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto" ToolTip.Tip="{x:Static s:Resources.Settings_Troubleshooting_Tooltip}">
+                        <StackPanel Classes="tracking-label">
+                            <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.Settings_Troubleshooting_Title}" />
+                            <TextBlock Classes="tracking-card-description" Text="{x:Static s:Resources.Settings_Troubleshooting_EnableDescription}" />
+                        </StackPanel>
+                        <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
+                                      IsChecked="{Binding RiskySettings.Enabled, Mode=TwoWay}"
+                                      AutomationProperties.Name="{x:Static s:Resources.Settings_Troubleshooting_Enable}" />
+                    </Grid>
+                    <StackPanel IsVisible="{Binding RiskySettings.Enabled}" IsEnabled="{Binding RiskySettings.Enabled}">
+                        <Border Classes="tracking-divider" />
+                        <Grid Classes="tracking-row" ColumnDefinitions="*,Auto"
+                              ToolTip.Tip="{x:Static s:Resources.ForceRelevancyTooltip}">
+                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ForceRelevancyToggle_Header}" />
+                            <ToggleSwitch Grid.Column="1" Classes="tracking-switch"
+                                          IsChecked="{Binding RiskySettings.AllRelevantDebug, Mode=TwoWay}"
+                                          AutomationProperties.Name="{x:Static s:Resources.ForceRelevancyToggle_Header}" />
+                        </Grid>
+                        <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ForceReInitButton_Header}" />
+                            <Button Grid.Column="1" Classes="tracking-action"
+                                    Content="{x:Static s:Resources.ReInitButton_Content}"
+                                    Command="{Binding RiskySettings.RestartModulesCommand}"
+                                    IsEnabled="{Binding !RiskySettings.InitProgress.HasPending}"
+                                    AutomationProperties.Name="{x:Static s:Resources.ForceReInitButton_Header}" />
+                        </Grid>
+                        <Grid Classes="tracking-row" ColumnDefinitions="*,Auto" IsVisible="{Binding !RiskySettings.ResetPending}">
+                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ResetVRCFTButton_Header}" />
+                            <c:ConfirmButton Grid.Column="1" Classes="tracking-action"
+                                             Content="{x:Static s:Resources.ResetButton_Content}"
+                                             Prompt="{x:Static s:Resources.Settings_ResetAppPrompt}"
+                                             ConfirmCommand="{Binding RiskySettings.ResetAppCommand}"
+                                             AutomationProperties.Name="{x:Static s:Resources.ResetVRCFTButton_Header}" />
+                        </Grid>
+                        <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.ResetAvatarConfButton_Header}" />
+                            <c:ConfirmButton Grid.Column="1" Classes="tracking-action"
+                                             Content="{x:Static s:Resources.ResetButton_Content}"
+                                             Prompt="{x:Static s:Resources.Settings_ResetAvatarPrompt}"
+                                             ConfirmCommand="{Binding RiskySettings.ResetAvatarConfigsCommand}"
+                                             IsEnabled="{Binding !RiskySettings.ResetAvatarConfigsCommand.IsRunning}"
+                                             AutomationProperties.Name="{x:Static s:Resources.ResetAvatarConfButton_Header}" />
+                        </Grid>
+                        <TextBlock Classes="tracking-row-state" Text="{Binding RiskySettings.Status}" IsVisible="{Binding RiskySettings.HasStatus}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Classes="card tracking-card" IsVisible="{Binding RiskySettings.ResetPending}">
+                <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto">
+                    <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.Settings_ResetPending}" />
+                    <Button Grid.Column="1" Classes="tracking-action"
+                            Content="{x:Static s:Resources.Settings_CancelReset}"
+                            Command="{Binding RiskySettings.CancelResetCommand}" />
+                </Grid>
+            </Border>
+
             <Border Classes="card tracking-card">
                 <StackPanel>
-                    <Grid Classes="tracking-card-header" ColumnDefinitions="*">
+                    <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto">
                         <StackPanel Classes="tracking-label">
                             <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.About_Text}" />
                             <TextBlock Classes="tracking-card-description" Text="{x:Static vm:SettingsViewModel.VersionText}" />
                         </StackPanel>
-                    </Grid>
-                    <Border Classes="tracking-divider" />
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.Settings_Link_Source}" />
-                        <Button Grid.Column="1" Classes="tracking-action"
-                                Content="{x:Static s:Resources.Settings_Link_Open}"
-                                Tag="https://github.com/RealWhyKnot/VRCFaceTracking"
-                                Click="Link_Click"
-                                AutomationProperties.Name="{x:Static s:Resources.Settings_Link_Source}" />
-                    </Grid>
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.Settings_Link_License}" />
-                        <Button Grid.Column="1" Classes="tracking-action"
-                                Content="{x:Static s:Resources.Settings_Link_Open}"
-                                Tag="https://github.com/RealWhyKnot/VRCFaceTracking/blob/main/LICENSE"
-                                Click="Link_Click"
-                                AutomationProperties.Name="{x:Static s:Resources.Settings_Link_License}" />
-                    </Grid>
-                    <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{x:Static s:Resources.Settings_Link_Privacy}" />
-                        <Button Grid.Column="1" Classes="tracking-action"
-                                Content="{x:Static s:Resources.Settings_Link_Open}"
-                                Tag="https://github.com/RealWhyKnot/VRCFaceTracking/blob/main/PRIVACY.md"
-                                Click="Link_Click"
-                                AutomationProperties.Name="{x:Static s:Resources.Settings_Link_Privacy}" />
+                        <StackPanel Grid.Column="1" Classes="tracking-controls">
+                            <Button Classes="tracking-action" Content="{x:Static s:Resources.Settings_Link_Source}"
+                                    Tag="https://github.com/RealWhyKnot/VRCFaceTracking" Click="Link_Click" />
+                            <Button Classes="tracking-action" Content="{x:Static s:Resources.Settings_Link_License}"
+                                    Tag="https://github.com/RealWhyKnot/VRCFaceTracking/blob/main/LICENSE" Click="Link_Click" />
+                            <Button Classes="tracking-action" Content="{x:Static s:Resources.Settings_Link_Privacy}"
+                                    Tag="https://github.com/RealWhyKnot/VRCFaceTracking/blob/main/PRIVACY.md" Click="Link_Click" />
+                        </StackPanel>
                     </Grid>
                     <ToggleButton x:Name="ContributorsToggle" Classes="tracking-more">
                         <StackPanel Classes="icon-label">

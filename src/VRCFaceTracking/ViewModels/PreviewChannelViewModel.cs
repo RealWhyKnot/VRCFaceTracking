@@ -16,7 +16,11 @@ internal sealed class PreviewChannelViewModel : ObservableObject
         Minimum = minimum;
     }
 
-    public string Label { get; }
+    public string Label
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
 
     public double Minimum { get; }
 

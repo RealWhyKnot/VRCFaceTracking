@@ -13,18 +13,23 @@
         <DataTemplate x:DataType="vm:SettingSectionViewModel">
             <StackPanel Classes="tracking-section" IsVisible="{Binding IsVisible}">
                 <TextBlock Classes="tracking-section-title" Text="{Binding Title}" IsVisible="{Binding ShowTitle}" />
-                <ToggleButton Classes="tracking-section-toggle"
-                              IsVisible="{Binding IsCollapsible}"
-                              IsChecked="{Binding IsExpanded, Mode=TwoWay}"
-                              AutomationProperties.Name="{Binding Title}">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Grid.Column="0" Classes="tracking-section-label" Text="{Binding Title}" />
-                        <ui:SymbolIcon Grid.Column="1" Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !IsExpanded}" />
-                        <ui:SymbolIcon Grid.Column="1" Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding IsExpanded}" />
-                    </Grid>
-                </ToggleButton>
-                <ItemsControl ItemsSource="{Binding Rows}" IsVisible="{Binding ShowRows}" />
+                <ItemsControl ItemsSource="{Binding Rows}" />
             </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:DataType="vm:EyelidTargetRowViewModel">
+            <Grid Classes="tracking-row" Classes.indented="{Binding IsIndented}"
+                  ColumnDefinitions="*,Auto"
+                  IsVisible="{Binding IsVisible}"
+                  IsEnabled="{Binding IsEnabled}">
+                <TextBlock Classes="tracking-row-label" Text="{Binding Label}" />
+                <ComboBox Grid.Column="1" Classes="settings-field wide"
+                          SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                          AutomationProperties.Name="{Binding Label}">
+                    <ComboBoxItem Content="{x:Static s:Resources.Tracking_EyeAssists_MoreClosed}" />
+                    <ComboBoxItem Content="{x:Static s:Resources.Tracking_EyeAssists_MoreOpen}" />
+                </ComboBox>
+            </Grid>
         </DataTemplate>
 
         <DataTemplate x:DataType="vm:ToggleRowViewModel">
@@ -103,13 +108,15 @@
                                    Step="{Binding Step}"
                                    Value="{Binding Upper, Mode=TwoWay}"
                                    AutomationProperties.Name="{Binding UpperName}" />
-                    <Button Classes="tracking-icon-button"
-                            Command="{Binding ResetCommand}"
-                            IsEnabled="{Binding !IsDefault}"
-                            ToolTip.Tip="{x:Static s:Resources.TrackingRange_Reset}"
-                            AutomationProperties.Name="{Binding ResetName}">
-                        <ui:SymbolIcon Symbol="Undo" />
-                    </Button>
+                    <Grid Width="{StaticResource ControlHeight}">
+                        <Button Classes="tracking-icon-button"
+                                Command="{Binding ResetCommand}"
+                                IsVisible="{Binding !IsDefault}"
+                                ToolTip.Tip="{x:Static s:Resources.TrackingRange_Reset}"
+                                AutomationProperties.Name="{Binding ResetName}">
+                            <ui:SymbolIcon Symbol="Undo" />
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Grid>
         </DataTemplate>
@@ -127,27 +134,12 @@
                         Command="{Binding Command}"
                         IsVisible="{Binding !NeedsConfirm}"
                         AutomationProperties.Name="{Binding Label}" />
-                <Button Grid.Column="1"
-                        Classes="tracking-action"
-                        Content="{Binding ButtonText}"
-                        IsVisible="{Binding NeedsConfirm}"
-                        AutomationProperties.Name="{Binding Label}">
-                    <Button.Flyout>
-                        <Flyout Placement="BottomEdgeAlignedRight">
-                            <StackPanel Classes="tracking-confirm">
-                                <TextBlock Classes="tracking-confirm-text" Text="{Binding ConfirmText}" />
-                                <StackPanel Classes="tracking-confirm-buttons">
-                                    <Button Classes="tracking-confirm-cancel"
-                                            Content="{x:Static s:Resources.TrackingAction_Cancel}"
-                                            Click="OnConfirmCancel" />
-                                    <Button Classes="accent tracking-confirm-run"
-                                            Content="{Binding ButtonText}"
-                                            Click="OnConfirmRun" />
-                                </StackPanel>
-                            </StackPanel>
-                        </Flyout>
-                    </Button.Flyout>
-                </Button>
+                <c:ConfirmButton Grid.Column="1" Classes="tracking-action"
+                                 Content="{Binding ButtonText}"
+                                 Prompt="{Binding ConfirmText}"
+                                 ConfirmCommand="{Binding Command}"
+                                 IsVisible="{Binding NeedsConfirm}"
+                                 AutomationProperties.Name="{Binding Label}" />
             </Grid>
         </DataTemplate>
 
@@ -179,28 +171,60 @@
             <Border Classes="card tracking-card">
                 <StackPanel>
                     <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto,Auto">
-                        <StackPanel Grid.Column="0" Classes="tracking-label">
+                        <ToggleButton Grid.ColumnSpan="3"
+                                      Classes="tracking-group"
+                                      IsVisible="{Binding IsGroup}"
+                                      IsChecked="{Binding IsExpanded, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding Title}">
+                            <Grid Width="{StaticResource RowMinHeight}" HorizontalAlignment="Right">
+                                <ui:SymbolIcon Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !IsExpanded}" />
+                                <ui:SymbolIcon Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding IsExpanded}" />
+                            </Grid>
+                        </ToggleButton>
+                        <StackPanel Grid.Column="0" Classes="tracking-label" IsHitTestVisible="False">
                             <TextBlock Classes="tracking-card-title" Text="{Binding Title}" />
                             <TextBlock Classes="tracking-card-description" Text="{Binding Description}" IsVisible="{Binding ShowDescription}" />
                             <TextBlock Classes="tracking-card-description" Text="{Binding NoteText}" IsVisible="{Binding HasNote}" />
                         </StackPanel>
                         <Border Grid.Column="1"
+                                IsHitTestVisible="False"
+                                IsVisible="{Binding ShowChip}"
                                 Classes="chip"
                                 Classes.success="{Binding ChipKind, Converter={x:Static h:ChipKindConverters.IsSuccess}}"
                                 Classes.progress="{Binding ChipKind, Converter={x:Static h:ChipKindConverters.IsProgress}}">
                             <TextBlock Classes="chip-text" Text="{Binding ChipText}" />
                         </Border>
-                        <ToggleSwitch Grid.Column="2"
-                                      Classes="tracking-switch"
-                                      IsChecked="{Binding IsOn, Mode=TwoWay}"
-                                      AutomationProperties.Name="{Binding SwitchName}" />
+                        <Grid Grid.Column="2" MinWidth="{StaticResource RowMinHeight}">
+                            <ToggleSwitch Classes="tracking-switch"
+                                          IsVisible="{Binding !IsGroup}"
+                                          IsChecked="{Binding IsOn, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding SwitchName}" />
+                        </Grid>
                     </Grid>
                     <ProgressBar Classes="tracking-progress"
                                  Minimum="0"
                                  Maximum="1"
                                  Value="{Binding Progress}"
                                  IsVisible="{Binding ShowProgress}" />
-                    <ItemsControl Classes="tracking-sections" ItemsSource="{Binding MainSections}" />
+                    <StackPanel IsVisible="{Binding ShowSettings}">
+                        <StackPanel IsVisible="{Binding HasRangeGroups}">
+                            <Grid Classes="tracking-row" ColumnDefinitions="*,Auto">
+                                <TextBlock Classes="tracking-row-label" Text="{x:Static s:Resources.TrackingRange_Group}" />
+                                <ComboBox Grid.Column="1" Classes="settings-field" Width="{StaticResource SliderWidth}"
+                                          ItemsSource="{Binding RangeGroups}"
+                                          SelectedItem="{Binding SelectedRangeGroup, Mode=TwoWay}"
+                                          AutomationProperties.Name="{x:Static s:Resources.TrackingRange_Group}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SettingSectionViewModel">
+                                            <TextBlock Text="{Binding RangeTitle}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </Grid>
+                            <ItemsControl ItemsSource="{Binding SelectedRangeRows}" />
+                        </StackPanel>
+                        <ItemsControl Classes="tracking-sections" ItemsSource="{Binding MainSections}" IsVisible="{Binding ShowMainSections}" />
+                    </StackPanel>
                     <ToggleButton Classes="tracking-more"
                                   IsVisible="{Binding HasMore}"
                                   IsChecked="{Binding IsMoreOpen, Mode=TwoWay}"
@@ -231,21 +255,12 @@
 
             <Border Classes="card tracking-hero">
                 <StackPanel>
-                    <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto">
+                    <Grid Classes="tracking-card-header" ColumnDefinitions="*,Auto,Auto,Auto">
                         <StackPanel Grid.Column="0" Classes="tracking-label">
                             <TextBlock Classes="tracking-card-title" Text="{x:Static s:Resources.TrackingMaster_Title}" />
-                            <TextBlock Classes="tracking-card-description" Text="{x:Static s:Resources.TrackingMaster_OnDescription}" IsVisible="{Binding MasterOn}" />
                             <TextBlock Classes="tracking-card-description" Text="{x:Static s:Resources.TrackingMaster_OffDescription}" IsVisible="{Binding !MasterOn}" />
                         </StackPanel>
-                        <ToggleSwitch Grid.Column="1"
-                                      x:Name="MasterSwitch"
-                                      Classes="tracking-switch"
-                                      IsChecked="{Binding MasterOn, Mode=TwoWay}"
-                                      AutomationProperties.Name="{x:Static s:Resources.TrackingMaster_Title}" />
-                    </Grid>
-                    <Border Classes="tracking-divider" />
-                    <Grid Classes="tracking-live-header" ColumnDefinitions="*,Auto">
-                        <StackPanel Grid.Column="0" Classes="tracking-legend" IsVisible="{Binding HasData}">
+                        <StackPanel Grid.Column="1" Classes="tracking-legend" IsVisible="{Binding HasData}">
                             <StackPanel Classes="tracking-legend-item">
                                 <Border Classes="swatch raw" />
                                 <TextBlock Classes="tracking-legend-text" Text="{x:Static s:Resources.TrackingPreview_Raw}" />
@@ -255,13 +270,18 @@
                                 <TextBlock Classes="tracking-legend-text" Text="{x:Static s:Resources.TrackingPreview_Adjusted}" />
                             </StackPanel>
                         </StackPanel>
-                        <TextBlock Grid.Column="0" Classes="tracking-waiting" Text="{x:Static s:Resources.TrackingPreview_Waiting}" IsVisible="{Binding !HasData}" />
-                        <Border Grid.Column="1"
+                        <Border Grid.Column="2"
                                 Classes="chip"
                                 Classes.success="{Binding ActivityKind, Converter={x:Static h:ChipKindConverters.IsSuccess}}">
                             <TextBlock Classes="chip-text" Text="{Binding ActivityText}" />
                         </Border>
+                        <ToggleSwitch Grid.Column="3"
+                                      x:Name="MasterSwitch"
+                                      Classes="tracking-switch"
+                                      IsChecked="{Binding MasterOn, Mode=TwoWay}"
+                                      AutomationProperties.Name="{x:Static s:Resources.TrackingMaster_Title}" />
                     </Grid>
+                    <Border Classes="tracking-divider" />
                     <ItemsControl Classes="tracking-channels" Classes.idle="{Binding !HasData}" Classes.paused="{Binding !MasterOn}" ItemsSource="{Binding Channels}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
