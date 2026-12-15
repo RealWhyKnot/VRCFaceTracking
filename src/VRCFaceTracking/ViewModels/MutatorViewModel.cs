@@ -39,7 +39,7 @@ internal sealed class MutatorViewModel : ObservableRecipient
             new PreviewChannelViewModel(Resources.TrackingPreview_LookSideways, -1),
             new PreviewChannelViewModel(Resources.TrackingPreview_LookUpDown, -1),
             new PreviewChannelViewModel(Resources.TrackingPreview_JawOpen, 0),
-            new PreviewChannelViewModel(Resources.TrackingPreview_Smile, 0),
+            new PreviewChannelViewModel(Resources.TrackingPreview_Smile, -1),
             new PreviewChannelViewModel(Resources.TrackingPreview_EyeSquint, 0),
             new PreviewChannelViewModel(Resources.TrackingPreview_CheekSquint, 0),
         ];

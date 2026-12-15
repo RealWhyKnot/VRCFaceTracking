@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using VRCFaceTracking.Core.Params.Data.Mutation;
 
 namespace VRCFaceTracking.ViewModels;
@@ -7,6 +6,7 @@ namespace VRCFaceTracking.ViewModels;
 internal sealed class TextRowViewModel : SettingRowViewModel
 {
     private static readonly PropertyChangedEventArgs TextArgs = new(nameof(Text));
+    private static readonly PropertyChangedEventArgs NumberArgs = new(nameof(Number));
 
     private readonly MutationProperty _property;
 
@@ -16,28 +16,23 @@ internal sealed class TextRowViewModel : SettingRowViewModel
         _property = property;
     }
 
+    public bool IsInteger => _property.Value is int;
+
+    public double Minimum => _property.Min;
+
+    public double Maximum => _property.Max;
+
+    public double Number
+    {
+        get => _property.FloatValue;
+        set => _property.Value = (int)Controls.NumberField.Snap(value, Minimum, Maximum, 1);
+    }
+
     public string Text
     {
         get => _property.StringValue;
-        set
-        {
-            if (_property.Value is int)
-            {
-                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number > 0)
-                {
-                    _property.Value = number;
-                }
-                else
-                {
-                    OnPropertyChanged(TextArgs);
-                }
-
-                return;
-            }
-
-            _property.StringValue = value ?? string.Empty;
-        }
+        set => _property.StringValue = value ?? string.Empty;
     }
 
-    protected override void OnValueChanged() => OnPropertyChanged(TextArgs);
+    protected override void OnValueChanged() => OnPropertyChanged(IsInteger ? NumberArgs : TextArgs);
 }

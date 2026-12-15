@@ -158,8 +158,17 @@
                   IsEnabled="{Binding IsEnabled}"
                   ToolTip.Tip="{Binding Tip}">
                 <TextBlock Grid.Column="0" Classes="tracking-row-label" Text="{Binding Label}" />
+                <c:NumberField Grid.Column="1"
+                               Classes="tracking-number"
+                               IsVisible="{Binding IsInteger}"
+                               Minimum="{Binding Minimum}"
+                               Maximum="{Binding Maximum}"
+                               Step="1"
+                               Value="{Binding Number, Mode=TwoWay}"
+                               AutomationProperties.Name="{Binding Label}" />
                 <TextBox Grid.Column="1"
                          Classes="tracking-text"
+                         IsVisible="{Binding !IsInteger}"
                          MaxLength="6"
                          Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                          AutomationProperties.Name="{Binding Label}" />

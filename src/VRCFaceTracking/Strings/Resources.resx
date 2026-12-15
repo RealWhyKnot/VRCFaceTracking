@@ -544,7 +544,7 @@
     <value>Jaw open</value>
   </data>
   <data name="TrackingPreview_Smile" xml:space="preserve">
-    <value>Smile</value>
+    <value>Frown to smile</value>
   </data>
   <data name="TrackingPreview_EyeSquint" xml:space="preserve">
     <value>Eye squint</value>
@@ -580,7 +580,7 @@
     <value>Calibration</value>
   </data>
   <data name="TrackingCard_Calibration_Description" xml:space="preserve">
-    <value>Learns your expression range.</value>
+    <value>Learns your range and saves it for next time.</value>
   </data>
   <data name="TrackingCard_Smoothing_Title" xml:space="preserve">
     <value>Smoothing</value>
@@ -745,19 +745,19 @@
     <value>Keep learning</value>
   </data>
   <data name="Tracking_Calibration_ContinuousCalibration_Tip" xml:space="preserve">
-    <value>Keeps adjusting while you play, not only at the start.</value>
+    <value>Updates your range as you move between expressions.</value>
   </data>
   <data name="Tracking_Calibration_CalibrateEyes" xml:space="preserve">
     <value>Balance eye openness</value>
   </data>
   <data name="Tracking_Calibration_CalibrateEyes_Tip" xml:space="preserve">
-    <value>Learns how far each eye opens on its own, so one droopy lid doesn't pull both eyes down.</value>
+    <value>Learns how far each eye opens separately.</value>
   </data>
   <data name="Tracking_Calibration_SubtractRestingFloor" xml:space="preserve">
     <value>Trim resting baseline</value>
   </data>
   <data name="Tracking_Calibration_SubtractRestingFloor_Tip" xml:space="preserve">
-    <value>Removes the small value a shape holds while your face is relaxed, so resting noise isn't scaled up.</value>
+    <value>Reduces small movements when your face is at rest.</value>
   </data>
   <data name="Tracking_Calibration_ClearData" xml:space="preserve">
     <value>Learned range</value>
@@ -772,7 +772,7 @@
     <value>Calibration samples</value>
   </data>
   <data name="Tracking_Calibration_StepDelta" xml:space="preserve">
-    <value>Learning rate</value>
+    <value>Movement threshold</value>
   </data>
   <data name="Tracking_Calibration_LogData" xml:space="preserve">
     <value>Learned values</value>

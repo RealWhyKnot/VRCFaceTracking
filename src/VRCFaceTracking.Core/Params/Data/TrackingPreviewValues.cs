@@ -20,7 +20,7 @@ public readonly record struct TrackingPreviewValues(
         (data.Eye.Left.Gaze.x + data.Eye.Right.Gaze.x) * 0.5f,
         (data.Eye.Left.Gaze.y + data.Eye.Right.Gaze.y) * 0.5f,
         data.Shapes[(int)UnifiedExpressions.JawOpen].Weight,
-        Average(data, UnifiedExpressions.MouthCornerPullLeft, UnifiedExpressions.MouthCornerPullRight),
+        UnifiedExpressionsParameters.SmileFrown(data),
         Average(data, UnifiedExpressions.EyeSquintLeft, UnifiedExpressions.EyeSquintRight),
         Average(data, UnifiedExpressions.CheekSquintLeft, UnifiedExpressions.CheekSquintRight));
 

@@ -184,7 +184,7 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <Style Selector="c|NumberField.tracking-number">
+    <Style Selector="TextBox.tracking-number">
         <Setter Property="Width" Value="{StaticResource NumberWidth}" />
         <Setter Property="MinWidth" Value="{StaticResource NumberWidth}" />
         <Setter Property="Height" Value="{StaticResource ControlHeight}" />
@@ -226,6 +226,8 @@
     </Style>
 
     <Style Selector="ToggleButton.tracking-more">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="Margin" Value="0,8,0,0" />
         <Setter Property="Padding" Value="0,4" />
         <Setter Property="MinHeight" Value="{StaticResource ControlHeight}" />
@@ -304,7 +306,11 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
-    <Style Selector="ItemsControl.tracking-channels.idle">
+    <Style Selector="ItemsControl.tracking-channels">
+        <Setter Property="UseLayoutRounding" Value="False" />
+    </Style>
+
+    <Style Selector="ItemsControl.tracking-channels.idle c|LevelBar">
         <Setter Property="Opacity" Value="{StaticResource DisabledOpacity}" />
     </Style>
 
