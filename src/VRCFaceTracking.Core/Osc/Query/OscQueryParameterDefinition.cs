@@ -5,6 +5,8 @@ namespace VRCFaceTracking.Core.Osc.Query;
 
 public sealed class OscQueryParameterDefinition : IParameterDefinition
 {
+    internal bool CanReceive { get; }
+
     public string Address
     {
         get;
@@ -22,27 +24,31 @@ public sealed class OscQueryParameterDefinition : IParameterDefinition
     {
         Address = address;
         Name = node.Name;
+        CanReceive = node.Access != AccessValues.ReadOnly;
         Type = node.OscType is { Length: > 0 } oscType && TryGetType(oscType[0], out Type? type)
             ? type
             : throw new ArgumentException("The node has no known OSC type", nameof(node));
     }
 
-    private OscQueryParameterDefinition(string address, string name, Type type)
+    private OscQueryParameterDefinition(OscQueryNode node, Type type)
     {
-        Address = address;
-        Name = name;
+        Address = node.FullPath;
+        Name = node.Name;
+        CanReceive = node.Access != AccessValues.ReadOnly;
         Type = type;
     }
 
     internal static bool TryCreate(OscQueryNode node, [NotNullWhen(true)] out OscQueryParameterDefinition? definition)
     {
         definition = null;
-        if (node.FullPath.Length == 0 || node.OscType is not { Length: > 0 } oscType || !TryGetType(oscType[0], out Type? type))
+        const string Prefix = "/avatar/parameters/";
+        if (!node.FullPath.StartsWith(Prefix, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(node.Name)
+            || node.OscType is not { Length: > 0 } oscType || !TryGetType(oscType[0], out Type? type))
         {
             return false;
         }
 
-        definition = new OscQueryParameterDefinition(node.FullPath, node.Name, type);
+        definition = new OscQueryParameterDefinition(node, type);
         return true;
     }
 

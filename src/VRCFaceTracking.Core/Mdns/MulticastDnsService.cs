@@ -9,17 +9,20 @@ using VRCFaceTracking.Core.Mdns.Types;
 
 namespace VRCFaceTracking.Core.Mdns;
 
-public sealed partial class MulticastDnsService : ObservableObject
+public sealed partial class MulticastDnsService : ObservableObject, IDisposable
 {
     private static readonly IPAddress MulticastIp = IPAddress.Parse("224.0.0.251");
-    private const int MulticastPost = 5353;
-    private static readonly IPEndPoint MdnsEndpointIp4 = new(MulticastIp, MulticastPost);
+    private const int MulticastPort = 5353;
+    private static readonly IPEndPoint MdnsEndpointIp4 = new(MulticastIp, MulticastPort);
     private readonly List<IPAddress> _localIpAddresses;
     private readonly ILogger<MulticastDnsService> _logger;
 
-    private static readonly Dictionary<IPAddress, UdpClient> Senders = [];
-    private static readonly Dictionary<UdpClient, CancellationToken> Receivers = [];
-    private static readonly ConcurrentDictionary<string, AdvertisedService> Services = new(StringComparer.Ordinal);
+    private readonly Lock _lifetime = new();
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly Dictionary<IPAddress, UdpClient> _senders = [];
+    private readonly ConcurrentDictionary<string, AdvertisedService> _services = new(StringComparer.Ordinal);
+    private UdpClient? _receiver;
+    private bool _disposed;
 
     public event EventHandler? VrcClientDiscovered;
 
@@ -41,55 +44,97 @@ public sealed partial class MulticastDnsService : ObservableObject
     {
         _logger = logger;
 
-        _localIpAddresses = [.. GetIpv4NetInterfaces().Select(GetIpv4Address).OfType<IPAddress>()];
+        _localIpAddresses = [.. GetIpv4NetInterfaces().Select(GetIpv4Address).OfType<IPAddress>().Distinct()];
+    }
 
-        var cts = new CancellationTokenSource();
-        try
+    public void Dispose()
+    {
+        lock (_lifetime)
         {
-            var receiver = new UdpClient(AddressFamily.InterNetwork);
-            receiver.Client.ExclusiveAddressUse = false;
-            receiver.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, optionValue: true);
-            receiver.Client.Bind(new IPEndPoint(IPAddress.Any, MulticastPost));
-            Receivers.Add(receiver, cts.Token);
+            if (_disposed)
+            {
+                return;
+            }
 
-            foreach (IPAddress ipAddress in _localIpAddresses)
+            _disposed = true;
+            _shutdown.Cancel();
+            _receiver?.Dispose();
+            foreach (UdpClient sender in _senders.Values)
+            {
+                sender.Dispose();
+            }
+
+            _shutdown.Dispose();
+        }
+    }
+
+    private void StartListening()
+    {
+        lock (_lifetime)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_receiver != null)
+            {
+                return;
+            }
+
+            try
+            {
+                _receiver = Bind(IPAddress.Any);
+            }
+            catch (SocketException e)
+            {
+                LogMDNSCouldNotStartOSCQuery(_logger, e);
+                return;
+            }
+
+            foreach (IPAddress address in _localIpAddresses)
             {
                 try
                 {
-                    receiver.JoinMulticastGroup(MulticastIp, ipAddress);
-
-                    var sender = new UdpClient(ipAddress.AddressFamily);
-                    sender.Client.ExclusiveAddressUse = false;
-                    sender.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, optionValue: true);
-                    sender.Client.Bind(new IPEndPoint(ipAddress, MulticastPost));
-                    sender.JoinMulticastGroup(MulticastIp, ipAddress);
-                    sender.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, optionValue: true);
-
-                    Receivers.Add(sender, cts.Token);
-                    Senders.Add(ipAddress, sender);
+                    _receiver.JoinMulticastGroup(MulticastIp, address);
+                    _senders.Add(address, Bind(address));
                 }
                 catch (SocketException e)
                 {
-                    LogSkippingMDNS(_logger, ipAddress, e.Message);
+                    LogSkippingMDNS(_logger, address, e.Message);
                 }
             }
-        }
-        catch (SocketException e)
-        {
-            LogMDNSCouldNotStartOSCQuery(_logger, e);
-        }
 
-        foreach (KeyValuePair<UdpClient, CancellationToken> sender in Receivers)
+            _ = ListenAsync(_receiver, _shutdown.Token);
+            foreach (UdpClient sender in _senders.Values)
+            {
+                _ = ListenAsync(sender, _shutdown.Token);
+            }
+        }
+    }
+
+    private static UdpClient Bind(IPAddress address)
+    {
+        var client = new UdpClient(AddressFamily.InterNetwork);
+        try
         {
-            UdpClient client = sender.Key;
-            CancellationToken token = sender.Value;
-            _ = Task.Run(() => ListenAsync(client, token), token);
+            client.Client.ExclusiveAddressUse = false;
+            client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, optionValue: true);
+            client.Client.Bind(new IPEndPoint(address, MulticastPort));
+            if (!address.Equals(IPAddress.Any))
+            {
+                client.JoinMulticastGroup(MulticastIp, address);
+                client.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, optionValue: true);
+            }
+
+            return client;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
         }
     }
 
     private async Task ResolveDnsQueriesAsync(DnsPacket packet, IPEndPoint remoteEndpoint, CancellationToken cancellationToken)
     {
-        if (packet.Opcode != 0 || VrchatClientEndpoint == null || remoteEndpoint.Port != MulticastPost)
+        if (packet.Opcode != 0 || VrchatClientEndpoint == null || remoteEndpoint.Port != MulticastPort)
         {
             return;
         }
@@ -98,13 +143,13 @@ public sealed partial class MulticastDnsService : ObservableObject
         {
             if (question.Labels.Count != 3
                 || !string.Equals(question.Labels[2], "local", StringComparison.Ordinal)
-                || !Services.TryGetValue($"{question.Labels[0]}.{question.Labels[1]}", out AdvertisedService? service))
+                || !_services.TryGetValue($"{question.Labels[0]}.{question.Labels[1]}", out AdvertisedService? service))
             {
                 continue;
             }
 
             byte[] bytes = BuildServiceResponse(question, service).Serialize();
-            foreach (KeyValuePair<IPAddress, UdpClient> sender in Senders)
+            foreach (KeyValuePair<IPAddress, UdpClient> sender in _senders)
             {
                 await sender.Value.SendAsync(bytes, MdnsEndpointIp4, cancellationToken).ConfigureAwait(false);
             }
@@ -163,6 +208,8 @@ public sealed partial class MulticastDnsService : ObservableObject
 
     public async Task SendQueryAsync(string labels, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        StartListening();
         var dnsPacket = new DnsPacket();
         var dnsQuestion = new DnsQuestion([.. labels.Split('.')], 255, 1);
         dnsPacket.Questions = [dnsQuestion];
@@ -171,7 +218,7 @@ public sealed partial class MulticastDnsService : ObservableObject
         dnsPacket.IsTruncated = false;
 
         byte[] bytes = dnsPacket.Serialize();
-        foreach (KeyValuePair<IPAddress, UdpClient> sender in Senders)
+        foreach (KeyValuePair<IPAddress, UdpClient> sender in _senders)
         {
             try
             {
@@ -259,7 +306,7 @@ public sealed partial class MulticastDnsService : ObservableObject
                 continue;
             }
 
-            if (!_localIpAddresses.Any(i => i.Equals(result.RemoteEndPoint.Address)))
+            if (!_localIpAddresses.Contains(result.RemoteEndPoint.Address))
             {
                 continue;
             }
@@ -287,7 +334,7 @@ public sealed partial class MulticastDnsService : ObservableObject
     {
         LogAdvertisingServiceAdvertisement(_logger, serviceName, advertisement);
 
-        Services[serviceName] = advertisement;
+        _services[serviceName] = advertisement;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Skipping mDNS on {Address}: {Message}")]

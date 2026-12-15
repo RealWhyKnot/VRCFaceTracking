@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using VRCFaceTracking.Core.Contracts;
 
@@ -87,21 +88,16 @@ internal sealed class ParameterDefinitionIndex
             ? matches
             : [];
 
-    public static bool MatchesAnyName(string address, HashSet<string> names)
+    internal static bool MatchesExactName(string address, HashSet<string> names) =>
+        MatchesSuffixSpan(address, address.Length, names.GetAlternateLookup<ReadOnlySpan<char>>());
+
+    internal static bool MatchesBinaryName(string address, HashSet<string> names)
     {
-        if (string.IsNullOrEmpty(address))
-        {
-            return false;
-        }
-
-        HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup = names.GetAlternateLookup<ReadOnlySpan<char>>();
-        if (MatchesSuffixSpan(address, address.Length, lookup))
-        {
-            return true;
-        }
-
-        int indexedEnd = StripTrailingDigits(address);
-        return indexedEnd < address.Length && indexedEnd > 0 && MatchesSuffixSpan(address, indexedEnd, lookup);
+        int end = StripTrailingDigits(address);
+        return end > 0 && end < address.Length && address[end] != '0'
+            && int.TryParse(address.AsSpan(end), NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+            && BinaryBaseParameter.GetBinarySteps(value).HasValue
+            && MatchesSuffixSpan(address, end, names.GetAlternateLookup<ReadOnlySpan<char>>());
     }
 
     private static bool MatchesSuffixSpan(string address, int end, HashSet<string>.AlternateLookup<ReadOnlySpan<char>> lookup)

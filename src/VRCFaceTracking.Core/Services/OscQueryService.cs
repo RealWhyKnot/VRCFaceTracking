@@ -2,11 +2,9 @@ using System.Net;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
 using VRCFaceTracking.Core.Contracts;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Mdns;
-using VRCFaceTracking.Core.Models.ParameterDefinition;
 using VRCFaceTracking.Core.Osc;
 using VRCFaceTracking.Core.Osc.Query;
 using VRCFaceTracking.Core.Params;
@@ -17,7 +15,7 @@ namespace VRCFaceTracking.Core.Services;
 
 public sealed partial class OscQueryService : ObservableObject, IHostedService, IDisposable
 {
-    private static readonly TimeSpan AvatarPollInterval = TimeSpan.FromSeconds(1);
+    internal TimeSpan AvatarPollInterval { get; init; } = TimeSpan.FromSeconds(1);
     internal const int MaxPollBackoffTicks = 8;
     internal const string FullFaceTrackingAddress = "/avatar/avatarfullfacetracking";
     internal const string VoiceAddress = "/avatar/parameters/Voice";
@@ -34,20 +32,22 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
     private readonly IDispatcherService _dispatcherService;
     private readonly BinaryFaceDataSender _binaryFaceDataSender;
     private readonly CancellationTokenSource _stopping = new();
-    private readonly SemaphoreSlim _avatarParseLock = new(1, 1);
+    private readonly CancellationToken _lifetime;
     private readonly AvatarPoll _avatarPoll;
     private readonly SignalCapabilityTracker _capabilities;
 
-    [ObservableProperty] private IAvatarInfo _avatarInfo = new NullAvatarDef("Loading...", "Loading...");
-    [ObservableProperty] private List<Parameter> _avatarParameters = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AvatarInfo), nameof(AvatarParameters))]
+    private AvatarStatus _avatar = AvatarStatus.Waiting;
+
+    public IAvatarInfo AvatarInfo => Avatar.Info;
+
+    public IReadOnlyList<Parameter> AvatarParameters => Avatar.Outputs;
+
     [ObservableProperty] private AvatarGapReport? _gapReport;
 
     private int _clientDiscovered;
-    private string? _loadedAvatarId;
-    private bool _loadedFullFaceTracking;
-    private string? _requestedAvatarId;
-    private string? _seenAvatarId;
-    private bool? _reportedFullFaceTracking;
+    private int _disposed;
     private AvatarSupport? _support;
     private AvatarGapReport? _previousGapReport;
     private bool _gapLogged;
@@ -65,6 +65,7 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
         BinaryFaceDataSender binaryFaceDataSender,
         SignalCapabilityTracker capabilities)
     {
+        _lifetime = _stopping.Token;
         _logger = logger;
         _oscQueryConfigParser = oscQueryConfigParser;
         _avatarConfigParser = avatarConfigParser;
@@ -82,10 +83,24 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
 
     public void Dispose()
     {
-        _capabilities.Published -= OnCapabilitiesPublished;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _stopping.Cancel();
+        Detach();
         _avatarPoll.Dispose();
         _stopping.Dispose();
-        _avatarParseLock.Dispose();
+    }
+
+    private void Detach()
+    {
+        _capabilities.Published -= OnCapabilitiesPublished;
+        _recvService.OnMessageReceived -= HandleNewMessage;
+        _multicastDnsService.VrcClientDiscovered -= FirstClientDiscovered;
+        _httpHandler.HostInfoQueried -= HandleNewAvatarWrapper;
+        LoseAvatar(revision: null);
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken)
@@ -115,7 +130,7 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
 
     private async void FirstClientDiscovered(object? sender, EventArgs e)
     {
-        if (Interlocked.Exchange(ref _clientDiscovered, 1) == 1)
+        if (_lifetime.IsCancellationRequested || Interlocked.Exchange(ref _clientDiscovered, 1) == 1)
         {
             return;
         }
@@ -124,21 +139,21 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
 
         LogOSCQueryDetectedSettingPortNegotiation(_logger, _multicastDnsService.VrchatClientEndpoint);
 
-        _httpHandler.HostInfoQueried += HandleNewAvatarWrapper;
-
         if (!IPAddress.TryParse(_oscTarget.DestinationAddress, out IPAddress? destination))
         {
             LogOscAddressNotAnIp(_logger, _oscTarget.DestinationAddress);
             destination = IPAddress.Loopback;
         }
 
-        IPEndPoint? recvEndpoint = _recvService.UpdateTarget(new IPEndPoint(destination, 0));
+        IPEndPoint? recvEndpoint = _recvService.UpdateTarget(new IPEndPoint(destination, 0))
+            ?? _recvService.UpdateTarget(new IPEndPoint(destination, _oscTarget.InPort));
         if (recvEndpoint == null)
         {
-            LogVeryStrangeWereUnableBind(_logger);
-            recvEndpoint = new IPEndPoint(destination, _oscTarget.InPort);
+            LogOscListenerUnavailable(_logger);
+            return;
         }
 
+        _httpHandler.HostInfoQueried += HandleNewAvatarWrapper;
         string randomServiceSuffix = Utils.GetRandomChars(6);
         int httpPort = Utils.GetRandomFreePort();
         _httpHandler.SetAppName("VRCFT-" + randomServiceSuffix);
@@ -147,64 +162,7 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
         _multicastDnsService.Advertise("_oscjson._tcp", new AdvertisedService("VRCFT-" + randomServiceSuffix, httpPort, IPAddress.Loopback));
         _multicastDnsService.Advertise("_osc._udp", new AdvertisedService("VRCFT-" + randomServiceSuffix, recvEndpoint.Port, recvEndpoint.Address));
 
-        await HandleNewAvatarAsync(newId: null, _stopping.Token).ConfigureAwait(false);
-    }
-
-    private async Task<bool> HandleNewAvatarAsync(string? newId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            if (!await TryEnterAvatarParseAsync(newId, cancellationToken).ConfigureAwait(false))
-            {
-                return true;
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return true;
-        }
-
-        try
-        {
-            bool? reportedFullFaceTracking = _reportedFullFaceTracking;
-            if (IsAlreadyLoaded(newId, _loadedAvatarId, reportedFullFaceTracking, _loadedFullFaceTracking))
-            {
-                LogDiagAvatarSkippingReloadAlready(_logger, newId);
-                return true;
-            }
-
-            OscQueryLoadResult result = await LoadConfigAsync(newId, reportedFullFaceTracking, cancellationToken).ConfigureAwait(false);
-            (IAvatarInfo avatarInfo, List<Parameter> relevantParameters)? newAvatar = result.Avatar;
-            if (!newAvatar.HasValue)
-            {
-                return !result.NotFound;
-            }
-
-            _httpHandler.HostInfoQueried -= HandleNewAvatarWrapper;
-            _loadedAvatarId = newAvatar.Value.avatarInfo.Id;
-            _loadedFullFaceTracking = newAvatar.Value.avatarInfo.FullFaceTracking;
-            _binaryFaceDataSender.SetAvatar(newAvatar.Value.avatarInfo);
-            _dispatcherService.Run(() =>
-            {
-                AvatarInfo = newAvatar.Value.avatarInfo;
-                AvatarParameters = newAvatar.Value.relevantParameters;
-                BeginGapReport(new AvatarParameterSnapshot(newAvatar.Value.avatarInfo.FullFaceTracking, newAvatar.Value.relevantParameters));
-            });
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            LogFailedLoadAvatarConfiguration(_logger, ex);
-            return true;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            return true;
-        }
-        finally
-        {
-            _avatarParseLock.Release();
-        }
+        await HandleNewAvatarAsync(newId: null, _lifetime).ConfigureAwait(false);
     }
 
     private void OnCapabilitiesPublished(object? sender, SignalCapabilityEventArgs e)
@@ -256,130 +214,16 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
             : [];
     }
 
-    private async Task<OscQueryLoadResult> LoadConfigAsync(string? newId, bool? reportedFullFaceTracking, CancellationToken cancellationToken)
-    {
-        return _multicastDnsService.VrchatClientEndpoint != null
-            ? await _oscQueryConfigParser.LoadAvatarAsync(cancellationToken).ConfigureAwait(false)
-            : new OscQueryLoadResult(
-                Avatar: await _avatarConfigParser.ParseAvatarAsync(newId, skipParams: false, fullFaceTracking: reportedFullFaceTracking == true, cancellationToken).ConfigureAwait(false),
-                NotFound: false);
-    }
-
-    private async Task<bool> TryEnterAvatarParseAsync(string? newId, CancellationToken cancellationToken)
-    {
-        if (newId == null)
-        {
-            return await _avatarParseLock.WaitAsync(0, cancellationToken).ConfigureAwait(false);
-        }
-
-        await _avatarParseLock.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return true;
-    }
-
-    internal static bool IsAlreadyLoaded(string? newId, string? loadedId, bool? reportedFullFaceTracking, bool loadedFullFaceTracking) =>
-        newId != null && string.Equals(newId, loadedId, StringComparison.Ordinal)
-        && (reportedFullFaceTracking == null || reportedFullFaceTracking == loadedFullFaceTracking);
-
     private async void HandleNewAvatarWrapper(object? sender, EventArgs e) =>
-        await HandleNewAvatarAsync(newId: null, _stopping.Token).ConfigureAwait(false);
+        await HandleNewAvatarAsync(newId: null, _lifetime).ConfigureAwait(false);
 
     public Task StartAsync(CancellationToken cancellationToken) => _avatarPoll.StartAsync(cancellationToken);
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
+        Detach();
         await _avatarPoll.StopAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    internal static int PollBackoffTicks(int consecutiveNotFound) =>
-        consecutiveNotFound < 1 ? 0 : Math.Min((1 << Math.Min(consecutiveNotFound, 4)) - 1, MaxPollBackoffTicks);
-
-    internal void NoteAvatarId(string? id)
-    {
-        if (string.IsNullOrEmpty(id))
-        {
-            return;
-        }
-
-        string? previous = Interlocked.Exchange(ref _seenAvatarId, id);
-        if (!string.Equals(previous, id, StringComparison.Ordinal))
-        {
-            if (previous != null)
-            {
-                VoiceActivity.ClearLevel();
-            }
-
-            _oscQueryConfigParser.NotifyAvatarChanged();
-        }
-    }
-
-    internal static async Task PollAvatarIdAsync(
-        Func<IPEndPoint?> endpoint,
-        Func<IPEndPoint, CancellationToken, Task<string?>> fetchId,
-        Func<string?> loadedId,
-        Func<string, Task<bool>> load,
-        TimeSpan interval,
-        ILogger logger,
-        CancellationToken cancellationToken)
-    {
-        bool failing = false;
-        int notFound = 0;
-        int skip = 0;
-        string? lastId = null;
-        try
-        {
-            using var timer = new PeriodicTimer(interval);
-            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
-            {
-                if (endpoint() is not { } target)
-                {
-                    continue;
-                }
-
-                if (skip > 0)
-                {
-                    skip--;
-                    continue;
-                }
-
-                try
-                {
-                    string? id = await fetchId(target, cancellationToken).ConfigureAwait(false);
-                    if (failing)
-                    {
-                        failing = false;
-                        LogDiagAvatarPollRecovered(logger, target);
-                    }
-
-                    bool pending = id != null && !string.Equals(id, loadedId(), StringComparison.Ordinal);
-                    if (!pending || !string.Equals(id, lastId, StringComparison.Ordinal))
-                    {
-                        notFound = 0;
-                    }
-
-                    lastId = id;
-                    if (pending)
-                    {
-                        notFound = await load(id!).ConfigureAwait(false) ? 0 : notFound + 1;
-                        skip = PollBackoffTicks(notFound);
-                    }
-                }
-                catch (Exception e) when (!cancellationToken.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or JsonException)
-                {
-                    notFound = e is HttpRequestException { StatusCode: HttpStatusCode.NotFound } ? notFound + 1 : 0;
-                    skip = PollBackoffTicks(notFound);
-                    if (!failing)
-                    {
-                        failing = true;
-                        LogDiagAvatarPollFailed(logger, target, e.Message);
-                    }
-                }
-            }
-        }
-        catch (Exception e) when (cancellationToken.IsCancellationRequested && e is OperationCanceledException or HttpRequestException or JsonException)
-        {
-            return;
-        }
     }
 
     private void HandleNewMessage(OscMessage msg)
@@ -387,16 +231,16 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
         switch (msg.Address)
         {
             case "/avatar/change":
-                _requestedAvatarId = msg.Value as string;
-                NoteAvatarId(_requestedAvatarId);
-                _reportedFullFaceTracking = null;
-                _ = HandleNewAvatarAsync(_requestedAvatarId, _stopping.Token);
+                if (msg.Value is string id && !string.IsNullOrWhiteSpace(id))
+                {
+                    _ = HandleNewAvatarAsync(id, _lifetime, reload: true);
+                }
+
                 break;
             case FullFaceTrackingAddress:
                 if (msg.Value is bool fullFaceTracking)
                 {
-                    _reportedFullFaceTracking = fullFaceTracking;
-                    _ = HandleNewAvatarAsync(_requestedAvatarId ?? _loadedAvatarId, _stopping.Token);
+                    _ = HandleNewAvatarAsync(newId: null, _lifetime, fullFaceTracking);
                 }
 
                 break;
@@ -426,49 +270,11 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
         }
     }
 
-    private sealed class AvatarPoll : BackgroundService
+    partial void OnAvatarChanged(AvatarStatus value)
     {
-        private readonly OscQueryService _owner;
-
-        public AvatarPoll(OscQueryService owner)
+        if (value.IsLoaded)
         {
-            _owner = owner;
-        }
-
-        protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-            PollAvatarIdAsync(
-                () => _owner._multicastDnsService.VrchatClientEndpoint,
-                _owner._oscQueryConfigParser.GetAvatarIdAsync,
-                () => _owner._loadedAvatarId,
-                id =>
-                {
-                    _owner.NoteAvatarId(id);
-                    return _owner.HandleNewAvatarAsync(id, stoppingToken);
-                },
-                AvatarPollInterval,
-                _owner._logger,
-                stoppingToken);
-    }
-
-    partial void OnAvatarParametersChanged(List<Parameter> value)
-    {
-        LogConfigurationLoadedCheckingNativeTracking(_logger);
-        bool hasLoadedNative = value.Any(p => p.GetParamNames().Any(t => t.paramName.StartsWith("/tracking/", StringComparison.Ordinal)));
-        if (hasLoadedNative)
-        {
-            LogNativeTrackingParametersDetected(_logger);
-        }
-
-        List<Parameter> deprecatedParams = [.. value.Where(p => p.Deprecated)];
-
-        LogParametersLoaded(_logger, value.Count);
-        if (deprecatedParams.Count > 0)
-        {
-            LogLegacyParametersDetected(_logger, deprecatedParams.Count);
-            if (_logger.IsEnabled(LogLevel.Debug))
-            {
-                LogLoadedDeprecatedParameters(_logger, string.Join(", ", deprecatedParams.SelectMany(x => x.GetParamNames()).Select(y => y.paramName)));
-            }
+            LogParametersLoaded(_logger, value.Counts.Total, value.Counts.Tracking, value.Counts.Legacy, value.Info.FullFaceTracking);
         }
     }
 
@@ -481,17 +287,14 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
     [LoggerMessage(Level = LogLevel.Information, Message = "OSCQuery detected at {VrchatClientEndpoint}. Setting port negotiation to autopilot.")]
     private static partial void LogOSCQueryDetectedSettingPortNegotiation(ILogger logger, IPEndPoint? vrchatClientEndpoint);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Very strange. We were unable to bind to a random port.")]
-    private static partial void LogVeryStrangeWereUnableBind(ILogger logger);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Cannot advertise OSC input because no port could be opened.")]
+    private static partial void LogOscListenerUnavailable(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "OSC address {Address} isn't an IP address; using 127.0.0.1 for OSCQuery")]
     private static partial void LogOscAddressNotAnIp(ILogger logger, string? address);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Avatar lacks {Count} tracked shapes. Missing: {Missing}. Filled in: {Filled}.")]
     private static partial void LogAvatarMissingShapes(ILogger logger, int count, string missing, string filled);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "diag.avatar skipping reload, {Id} is already loaded")]
-    private static partial void LogDiagAvatarSkippingReloadAlready(ILogger logger, string? id);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Failed to load the avatar configuration")]
     private static partial void LogFailedLoadAvatarConfiguration(ILogger logger, Exception exception);
@@ -502,20 +305,8 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
     [LoggerMessage(Level = LogLevel.Debug, Message = "diag.avatar poll of {Endpoint} failed: {Message}")]
     private static partial void LogDiagAvatarPollFailed(ILogger logger, IPEndPoint endpoint, string message);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Configuration loaded. Checking for native tracking parameters...")]
-    private static partial void LogConfigurationLoadedCheckingNativeTracking(ILogger logger);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Native tracking parameters detected.")]
-    private static partial void LogNativeTrackingParametersDetected(ILogger logger);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Loaded deprecated parameters: {Select}")]
-    private static partial void LogLoadedDeprecatedParameters(ILogger logger, string select);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} parameters loaded.")]
-    private static partial void LogParametersLoaded(ILogger logger, int count);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} Legacy parameters detected. Please consider updating the avatar to use the latest documented parameters.")]
-    private static partial void LogLegacyParametersDetected(ILogger logger, int count);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Avatar has {Total} parameters, including {Tracking} tracking inputs ({Legacy} legacy). VRChat face tracking: {Native}.")]
+    private static partial void LogParametersLoaded(ILogger logger, int total, int tracking, int legacy, bool native);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Receiving the voice level from VRChat")]
     private static partial void LogVoiceLevelReceived(ILogger logger);
