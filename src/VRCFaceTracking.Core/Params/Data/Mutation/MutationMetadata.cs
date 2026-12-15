@@ -6,8 +6,6 @@ public sealed record MutationMetadata(
     TrackingCard Card,
     int Order,
     int Index,
-    bool Advanced,
-    bool Developer,
     string? DependsOn,
     float Step,
     bool Confirm,

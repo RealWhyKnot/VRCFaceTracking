@@ -2,13 +2,18 @@ using Shape = VRCFaceTracking.Core.Params.Expressions.UnifiedExpressions;
 
 namespace VRCFaceTracking.Core.Params.Data.Mutation;
 
-internal static class MouthCalibration
+internal static class ExpressionCalibration
 {
     private const float MaxBoost = 0.5f;
-    private const float FullConfidenceSpan = 0.35f;
+    private const float FullConfidenceRange = 0.35f;
+    private const float RestingMovement = 0.05f;
 
     private static readonly Shape[][] Groups =
     [
+        [Shape.EyeSquintRight, Shape.EyeSquintLeft],
+        [Shape.EyeWideRight, Shape.EyeWideLeft],
+        [Shape.BrowPinchRight, Shape.BrowPinchLeft, Shape.BrowLowererRight, Shape.BrowLowererLeft],
+        [Shape.BrowInnerUpRight, Shape.BrowInnerUpLeft, Shape.BrowOuterUpRight, Shape.BrowOuterUpLeft],
         [Shape.CheekSquintRight, Shape.CheekSquintLeft],
         [Shape.CheekPuffRight, Shape.CheekPuffLeft, Shape.CheekSuckRight, Shape.CheekSuckLeft],
         [Shape.JawOpen, Shape.MouthClosed],
@@ -42,16 +47,17 @@ internal static class MouthCalibration
         [Shape.TongueTwistRight, Shape.TongueTwistLeft],
     ];
 
-    internal static bool Includes(Shape shape) => shape is >= Shape.CheekSquintRight and <= Shape.TongueTwistLeft;
+    private static readonly bool[] Included = FindIncluded();
 
-    internal static void Apply(Span<UnifiedExpressionShape> frame, IReadOnlyList<CalibrationParameter> learned, float blend, bool trim, bool continuous)
+    internal static bool Includes(int shape) => Included[shape];
+
+    internal static void Apply(Span<UnifiedExpressionShape> frame, IReadOnlyList<CalibrationParameter> learned, float strength)
     {
         foreach (Shape[] group in Groups)
         {
             float boost = 0f;
             float boostLimit = MaxBoost;
             float input = 0f;
-            float aboveRest = 0f;
             foreach (Shape shape in group)
             {
                 int i = (int)shape;
@@ -62,42 +68,46 @@ internal static class MouthCalibration
 
                 float raw = Math.Clamp(frame[i].Weight, 0f, 1f);
                 frame[i].Weight = raw;
-                CalibrationParameter parameter = learned[i];
-                float floor = trim ? parameter.RestingFloor : 0f;
-                if (continuous)
-                {
-                    floor = Math.Min(floor, CalibrationParameter.MinShapeMax);
-                }
-
                 input = Math.Max(input, raw);
-                aboveRest = Math.Max(aboveRest, raw - (floor * parameter.Progress));
-                float span = parameter.Max - floor;
-                if (span > CalibrationParameter.MinSpanAboveFloor && parameter.Progress > 0f)
+
+                CalibrationParameter range = learned[i];
+                float coverage = (range.Max - CalibrationParameter.MinRange) / (FullConfidenceRange - CalibrationParameter.MinRange);
+                float confidence = range.Progress * Math.Clamp(coverage, 0f, 1f);
+                if (confidence > 0f)
                 {
-                    float coverage = (span - CalibrationParameter.MinSpanAboveFloor) / (FullConfidenceSpan - CalibrationParameter.MinSpanAboveFloor);
-                    float confidence = parameter.Progress * Math.Min(coverage, 1f);
-                    float available = Math.Min(MaxBoost, (1f / parameter.Max) - 1f);
+                    float available = Math.Min(MaxBoost, (1f / range.Max) - 1f);
                     boost = Math.Max(boost, confidence * available);
                     boostLimit = Math.Min(boostLimit, float.Lerp(MaxBoost, available, confidence));
                 }
             }
 
-            if (input == 0f || (boost == 0f && input == aboveRest))
+            boost = Math.Min(boost, boostLimit);
+            if (input == 0f || boost == 0f)
             {
                 continue;
             }
 
-            float movement = Math.Clamp((aboveRest - CalibrationParameter.MinShapeMax) / CalibrationParameter.MinShapeMax, 0f, 1f);
-            float target = aboveRest + (Math.Min(boost, boostLimit) * movement * Math.Min(aboveRest, 1f - aboveRest));
-            float gain = 1f + (blend * ((target / input) - 1f));
+            float movement = Math.Clamp((input - RestingMovement) / RestingMovement, 0f, 1f);
+            float gain = 1f + (strength * boost * movement * Math.Min(1f, (1f - input) / input));
             foreach (Shape shape in group)
             {
                 int i = (int)shape;
                 if (i < frame.Length && float.IsFinite(frame[i].Weight))
                 {
-                    frame[i].Weight *= gain;
+                    frame[i].Weight = Math.Min(frame[i].Weight * gain, 1f);
                 }
             }
         }
+    }
+
+    private static bool[] FindIncluded()
+    {
+        bool[] included = new bool[(int)Shape.Max];
+        foreach (Shape shape in Groups.SelectMany(group => group))
+        {
+            included[(int)shape] = true;
+        }
+
+        return included;
     }
 }

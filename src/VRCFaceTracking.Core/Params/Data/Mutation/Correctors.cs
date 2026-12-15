@@ -12,7 +12,7 @@ public sealed partial class Correctors : TrackingMutation
     public override MutationPriority Priority => MutationPriority.Postprocessor;
     public override int Order => 30;
     public override int PageOrder => 6;
-    public override bool IsActive { get; set; } = true;
+    public override bool IsActive { get; set; }
 
     [MutationProperty("MouthClosed/JawOpen Clamp", true, Group = "Mouth", Order = 20)]
     public bool MouthClosedFix { get; set; } = true;

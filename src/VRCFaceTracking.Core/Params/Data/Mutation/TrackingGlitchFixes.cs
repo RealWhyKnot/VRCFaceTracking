@@ -12,12 +12,11 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
     private const double SilentSeconds = 0.4;
     private const double QuietFadeSeconds = 0.15;
     private const double QuietReleaseSeconds = 0.05;
-    private const float MaxTwitchTrim = 0.3f;
+    private const float TwitchTrim = 0.12f;
     private const float ClosedOpenness = 0.1f;
     private const double StuckSeconds = 20;
     private const int StuckBlinks = 4;
-    private const float MinFreezeSeconds = 0.5f;
-    private const float MaxFreezeSeconds = 10f;
+    private const double FreezeSeconds = 2;
     private const double RelaxSeconds = 1;
     private const double ReturnSeconds = 0.15;
     private const int EyeValues = 6;
@@ -68,16 +67,12 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
 
     [MutationProperty("Quiet Mouth While Silent", true, Group = "Mouth", Order = 10)]
     public bool QuietMouth { get; set; } = true;
-    [MutationProperty("Twitch Trim", true, 0f, MaxTwitchTrim, Group = "Mouth", Indented = true, Order = 11, DependsOn = nameof(QuietMouth), Step = 0.01f)]
-    public float TwitchTrim { get; set; } = 0.12f;
 
     [MutationProperty("Stuck Eyelid Fallback", true, Group = "Eyelids", Order = 20)]
     public bool StuckEyelidFallback { get; set; } = true;
 
     [MutationProperty("Relax When Tracking Freezes", true, Group = "Dropouts", Order = 30)]
     public bool RelaxOnFreeze { get; set; } = true;
-    [MutationProperty("Seconds Before Relaxing", true, MinFreezeSeconds, MaxFreezeSeconds, Group = "Dropouts", Indented = true, Order = 31, DependsOn = nameof(RelaxOnFreeze), Step = 0.5f)]
-    public float FreezeSeconds { get; set; } = 2f;
 
     [JsonIgnore]
     public override string StatusSummary
@@ -166,7 +161,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
             }
         }
 
-        if (QuietMouth && TwitchTrim > 0f)
+        if (QuietMouth)
         {
             QuietSilentMouth(data, now, dt);
         }
@@ -277,7 +272,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
             return;
         }
 
-        float trim = Math.Clamp(TwitchTrim, 0f, MaxTwitchTrim) * _quiet;
+        float trim = TwitchTrim * _quiet;
         bool changed = false;
         foreach (UnifiedExpressions shape in TwitchShapes)
         {
@@ -383,8 +378,7 @@ public sealed partial class TrackingGlitchFixes : TrackingMutation
         }
 
         double frozenFor = now - _rawChangedAt;
-        double hold = Math.Clamp(FreezeSeconds, MinFreezeSeconds, MaxFreezeSeconds);
-        float target = Ramp(frozenFor - hold, RelaxSeconds);
+        float target = Ramp(frozenFor - FreezeSeconds, RelaxSeconds);
         if (target > 0f && IsNeutral(data))
         {
             target = 0f;

@@ -15,10 +15,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
     private static readonly PropertyChangedEventArgs ChipKindArgs = new(nameof(ChipKind));
     private static readonly PropertyChangedEventArgs ProgressArgs = new(nameof(Progress));
     private static readonly PropertyChangedEventArgs ShowProgressArgs = new(nameof(ShowProgress));
-    private static readonly PropertyChangedEventArgs IsMoreOpenArgs = new(nameof(IsMoreOpen));
-    private static readonly PropertyChangedEventArgs MoreLabelArgs = new(nameof(MoreLabel));
-    private static readonly PropertyChangedEventArgs HasMoreArgs = new(nameof(HasMore));
-    private static readonly PropertyChangedEventArgs ShowMoreArgs = new(nameof(ShowMore));
     private static readonly PropertyChangedEventArgs CanToggleArgs = new(nameof(CanToggle));
     private static readonly PropertyChangedEventArgs NoteTextArgs = new(nameof(NoteText));
     private static readonly PropertyChangedEventArgs HasNoteArgs = new(nameof(HasNote));
@@ -33,7 +29,7 @@ internal sealed class TrackingCardViewModel : ObservableObject
     private string? _cachedCountText;
     private AvatarGapReport? _cachedGapReport;
     private string? _cachedGapNote;
-    private (CalibrationStatus Status, bool CalibrateEyes)? _cachedCalibrationNoteKey;
+    private CalibrationStatus? _cachedCalibrationStatus;
     private string? _cachedCalibrationNote;
 
     public TrackingCardViewModel(MutatorViewModel page, TrackingCard card, IReadOnlyList<TrackingMutation> units)
@@ -47,7 +43,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
         SwitchName = TrackingText.Format(Resources.TrackingCard_SwitchName, Title);
         BuildRows();
         SelectedRangeGroup = RangeGroups.Find(group => group.ChangedCount > 0) ?? RangeGroups.FirstOrDefault();
-        IsMoreOpen = Rows.Exists(row => row.IsAdvanced && row.IsSelected);
         RefreshStatus(DateTimeOffset.UtcNow);
     }
 
@@ -92,8 +87,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
     public List<ToggleRowViewModel> Toggles { get; } = [];
 
     public List<SettingSectionViewModel> MainSections { get; } = [];
-
-    public List<SettingSectionViewModel> MoreSections { get; } = [];
 
     public bool IsGroup => Card is TrackingCard.Eyes or TrackingCard.Mouth or TrackingCard.FillIns or TrackingCard.AutoFixes;
 
@@ -142,8 +135,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(ShowSettings));
                 OnPropertyChanged(ShowDescriptionArgs);
-                OnPropertyChanged(HasMoreArgs);
-                OnPropertyChanged(ShowMoreArgs);
             }
         }
     }
@@ -195,29 +186,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
     public bool ShowProgress { get; private set; }
 
-    public bool HasMore => ShowSettings && MoreSections.Exists(section => section.IsVisible);
-
-    public bool ShowMore => HasMore && IsMoreOpen;
-
-    public bool IsMoreOpen
-    {
-        get;
-        set
-        {
-            if (field == value)
-            {
-                return;
-            }
-
-            field = value;
-            OnPropertyChanged(IsMoreOpenArgs);
-            OnPropertyChanged(MoreLabelArgs);
-            OnPropertyChanged(ShowMoreArgs);
-        }
-    }
-
-    public string MoreLabel => IsMoreOpen ? Resources.TrackingCard_Fewer : Resources.TrackingCard_More;
-
     public void Refresh()
     {
         OnPropertyChanged(IsOnArgs);
@@ -250,13 +218,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
             section.Refresh();
         }
 
-        foreach (SettingSectionViewModel section in MoreSections)
-        {
-            section.Refresh();
-        }
-
-        OnPropertyChanged(HasMoreArgs);
-        OnPropertyChanged(ShowMoreArgs);
     }
 
     public void RefreshRanges()
@@ -336,11 +297,11 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
         if (Card == TrackingCard.Calibration && FindCalibration() is { } calibration)
         {
-            (CalibrationStatus Status, bool CalibrateEyes) key = (calibration.Status, calibration.CalibrateEyes);
-            if (_cachedCalibrationNoteKey != key)
+            CalibrationStatus status = calibration.Status;
+            if (_cachedCalibrationStatus != status)
             {
-                _cachedCalibrationNoteKey = key;
-                _cachedCalibrationNote = CalibrationHealthText.Describe(calibration.Status, calibration.CalibrateEyes);
+                _cachedCalibrationStatus = status;
+                _cachedCalibrationNote = CalibrationHealthText.Describe(status);
             }
 
             return _cachedCalibrationNote;
@@ -482,7 +443,7 @@ internal sealed class TrackingCardViewModel : ObservableObject
 
             List<SettingSectionViewModel> area = row is RangeRowViewModel && Card == TrackingCard.Advanced
                 ? RangeGroups
-                : row.IsAdvanced ? MoreSections : MainSections;
+                : MainSections;
             string key = group ?? string.Empty;
             SettingSectionViewModel? section = area.Find(candidate => string.Equals(candidate.Key, key, StringComparison.Ordinal));
             if (section == null)
@@ -554,7 +515,6 @@ internal sealed class TrackingCardViewModel : ObservableObject
         MutationProperty { Metadata: { Owner: EyeAssists, Key: nameof(EyeAssists.SyncToMostOpen) } } target => new EyelidTargetRowViewModel(this, target),
         MutationProperty { Type: MutationPropertyType.CheckBox } toggle => new ToggleRowViewModel(this, toggle),
         MutationProperty { Type: MutationPropertyType.Slider } slider => new SliderRowViewModel(this, slider),
-        MutationProperty text => new TextRowViewModel(this, text),
         _ => null,
     };
 }

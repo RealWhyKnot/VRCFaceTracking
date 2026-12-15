@@ -42,10 +42,6 @@ internal abstract class SettingRowViewModel : ObservableObject
 
     public string? Tip { get; }
 
-    public bool IsDeveloper => Metadata?.Developer == true;
-
-    public bool IsAdvanced => Metadata?.Advanced == true;
-
     public string? DependsOn => Metadata?.DependsOn;
 
     public ToggleRowViewModel? Parent { get; set; }
@@ -56,7 +52,7 @@ internal abstract class SettingRowViewModel : ObservableObject
 
     public bool IsSelected => HasSelection && UnitOn;
 
-    public bool IsVisible => (!IsDeveloper || Card.Page.Developer.Enabled || IsSelected) && (Parent == null || Parent.IsChecked);
+    public bool IsVisible => Parent == null || Parent.IsChecked;
 
     public bool UnitOn => Unit?.IsCardOn(Card.Card) ?? true;
 

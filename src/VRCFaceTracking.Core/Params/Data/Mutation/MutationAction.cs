@@ -25,8 +25,6 @@ public sealed class MutationAction : IMutationComponent, ICommand
 
     public string Name { get; }
 
-    public bool IsDeveloper { get; set; }
-
     public string? Group { get; set; }
 
     public bool StartsGroup { get; set; }

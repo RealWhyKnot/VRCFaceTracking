@@ -9,10 +9,7 @@ public sealed class Filter : TrackingMutation
     internal const float DefaultSmoothing = 0.5f;
     internal const float DefaultMinCutoff = 2f;
     internal const float DefaultBeta = 4f;
-    internal const float DefaultDerivativeCutoff = 2f;
-    internal const int CurrentTimingVersion = 1;
-    private const float MinimumCutoff = 0.01f;
-    private const float LegacyDerivativeCutoffThreshold = 0.15f;
+    private const float DerivativeCutoff = 2f;
 
     private readonly EuroFilter[] _shapes = new EuroFilter[(int)UnifiedExpressions.Max];
     private EuroFilter _gazeLeftX;
@@ -45,63 +42,11 @@ public sealed class Filter : TrackingMutation
             field = SanitizeSmoothing(value);
             _minCutoff = MinCutoffFor(field);
             _beta = BetaFor(field);
-            foreach (IMutationComponent component in Components)
-            {
-                if (component is MutationProperty { Metadata.Key: nameof(MinCutoff) } min)
-                {
-                    min.Refresh(_minCutoff);
-                }
-                else if (component is MutationProperty { Metadata.Key: nameof(Beta) } beta)
-                {
-                    beta.Refresh(_beta);
-                }
-            }
         }
     } = DefaultSmoothing;
 
     [MutationProperty("Smooth mouth and jaw", true, Order = 1)]
     public bool SmoothMouth { get; set; } = true;
-
-    [MutationProperty("Minimum Cutoff", true, MinimumCutoff, 10f, Developer = true, Advanced = true, Step = 0.01f)]
-    public float MinCutoff
-    {
-        get => _minCutoff;
-        set => _minCutoff = float.IsFinite(value) ? Math.Clamp(value, MinimumCutoff, 10f) : DefaultMinCutoff;
-    }
-
-    [MutationProperty("Beta", true, 0f, 10f, Developer = true, Advanced = true, Step = 0.01f)]
-    public float Beta
-    {
-        get => _beta;
-        set => _beta = float.IsFinite(value) ? Math.Clamp(value, 0f, 10f) : DefaultBeta;
-    }
-
-    [MutationProperty("Derivative Cutoff", true, MinimumCutoff, 5f, Developer = true, Advanced = true, Step = 0.01f)]
-    public float DerivativeCutoff
-    {
-        get;
-        set => field = float.IsFinite(value) ? Math.Clamp(value, MinimumCutoff, 5f) : DefaultDerivativeCutoff;
-    } = DefaultDerivativeCutoff;
-
-    public int TimingVersion { get; set; }
-
-    internal async Task MigrateTimingDefaultsAsync(CancellationToken cancellationToken)
-    {
-        if (TimingVersion >= CurrentTimingVersion)
-        {
-            return;
-        }
-
-        if (DerivativeCutoff <= LegacyDerivativeCutoffThreshold)
-        {
-            DerivativeCutoff = DefaultDerivativeCutoff;
-            _minCutoff = MinCutoffFor(Smoothing);
-            _beta = BetaFor(Smoothing);
-        }
-
-        TimingVersion = CurrentTimingVersion;
-        await SaveAsync(cancellationToken).ConfigureAwait(false);
-    }
 
     internal static float MinCutoffFor(float smoothing) => DefaultMinCutoff * MathF.Pow(2f, 1f - (2f * SanitizeSmoothing(smoothing)));
 

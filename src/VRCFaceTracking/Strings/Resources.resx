@@ -597,12 +597,6 @@
   <data name="TrackingCard_SwitchName" xml:space="preserve">
     <value>Turn {0} on or off</value>
   </data>
-  <data name="TrackingCard_More" xml:space="preserve">
-    <value>More settings</value>
-  </data>
-  <data name="TrackingCard_Fewer" xml:space="preserve">
-    <value>Fewer settings</value>
-  </data>
   <data name="TrackingCard_Calibration_Title" xml:space="preserve">
     <value>Calibration</value>
   </data>
@@ -780,32 +774,11 @@
   <data name="TrackingSection_Tongue" xml:space="preserve">
     <value>Tongue</value>
   </data>
-  <data name="TrackingSection_Head_and_neck" xml:space="preserve">
-    <value>Head and neck</value>
-  </data>
   <data name="Tracking_Calibration_CalibrationBlend" xml:space="preserve">
     <value>Strength</value>
   </data>
   <data name="Tracking_Calibration_CalibrationBlend_Tip" xml:space="preserve">
     <value>How much the learned range changes your tracking.</value>
-  </data>
-  <data name="Tracking_Calibration_ContinuousCalibration" xml:space="preserve">
-    <value>Keep learning</value>
-  </data>
-  <data name="Tracking_Calibration_ContinuousCalibration_Tip" xml:space="preserve">
-    <value>Updates your range as you move between expressions.</value>
-  </data>
-  <data name="Tracking_Calibration_CalibrateEyes" xml:space="preserve">
-    <value>Balance eye openness</value>
-  </data>
-  <data name="Tracking_Calibration_CalibrateEyes_Tip" xml:space="preserve">
-    <value>Learns how far each eye opens separately.</value>
-  </data>
-  <data name="Tracking_Calibration_SubtractRestingFloor" xml:space="preserve">
-    <value>Trim resting baseline</value>
-  </data>
-  <data name="Tracking_Calibration_SubtractRestingFloor_Tip" xml:space="preserve">
-    <value>Reduces small movements when your face is at rest.</value>
   </data>
   <data name="Tracking_Calibration_ClearData" xml:space="preserve">
     <value>Learned range</value>
@@ -816,29 +789,8 @@
   <data name="Tracking_Calibration_ClearData_Confirm" xml:space="preserve">
     <value>Forget the learned range and start learning again?</value>
   </data>
-  <data name="Tracking_Calibration_WindowSize" xml:space="preserve">
-    <value>Calibration samples</value>
-  </data>
-  <data name="Tracking_Calibration_StepDelta" xml:space="preserve">
-    <value>Movement threshold</value>
-  </data>
-  <data name="Tracking_Calibration_LogData" xml:space="preserve">
-    <value>Learned values</value>
-  </data>
-  <data name="Tracking_Calibration_LogData_Button" xml:space="preserve">
-    <value>Write to log</value>
-  </data>
   <data name="Tracking_Filter_Smoothing" xml:space="preserve">
     <value>Amount</value>
-  </data>
-  <data name="Tracking_Filter_MinCutoff" xml:space="preserve">
-    <value>Minimum cutoff (Hz)</value>
-  </data>
-  <data name="Tracking_Filter_Beta" xml:space="preserve">
-    <value>Speed slope (beta)</value>
-  </data>
-  <data name="Tracking_Filter_DerivativeCutoff" xml:space="preserve">
-    <value>Derivative cutoff (Hz)</value>
   </data>
   <data name="Tracking_EyeAssists_EyelidSync" xml:space="preserve">
     <value>Match eyelids</value>
@@ -876,15 +828,6 @@
   <data name="Tracking_EyeAssists_CloseAssistStrength" xml:space="preserve">
     <value>Close assist strength</value>
   </data>
-  <data name="Tracking_EyeAssists_EyeLidBlend" xml:space="preserve">
-    <value>Blend eyes and brows</value>
-  </data>
-  <data name="Tracking_EyeAssists_EyeLidBlend_Tip" xml:space="preserve">
-    <value>Averages pupils, brows and squint. Match eyelids takes priority.</value>
-  </data>
-  <data name="Tracking_EyeAssists_ForceEyesClosed" xml:space="preserve">
-    <value>Force eyes closed</value>
-  </data>
   <data name="Tracking_EyeAssists_LimitEyeRange" xml:space="preserve">
     <value>Limit eye turning</value>
   </data>
@@ -905,9 +848,6 @@
   </data>
   <data name="Tracking_MouthBrowAssists_IdleMouthAutoClose_Tip" xml:space="preserve">
     <value>Closes a slightly open mouth after you stop moving it.</value>
-  </data>
-  <data name="Tracking_MouthBrowAssists_IdleCloseStrength" xml:space="preserve">
-    <value>Close strength</value>
   </data>
   <data name="Tracking_Correctors_MouthClosedFix" xml:space="preserve">
     <value>Stop closed-lip clipping</value>
@@ -936,14 +876,8 @@
   <data name="Tracking_SignalFillIn_CheekToEyeSquint" xml:space="preserve">
     <value>Cheek and eye squint</value>
   </data>
-  <data name="Tracking_SignalFillIn_CheekStrength" xml:space="preserve">
-    <value>Cheek strength</value>
-  </data>
   <data name="Tracking_SignalFillIn_DimpleToSmile" xml:space="preserve">
     <value>Smile from dimples</value>
-  </data>
-  <data name="Tracking_SignalFillIn_DimpleStrength" xml:space="preserve">
-    <value>Dimple strength</value>
   </data>
   <data name="Tracking_SignalFillIn_NoseMouthFill" xml:space="preserve">
     <value>Nose and lip</value>
@@ -951,26 +885,17 @@
   <data name="Tracking_SignalFillIn_NoseMouthFill_Tip" xml:space="preserve">
     <value>Copies a nose sneer to the upper lip, or the reverse.</value>
   </data>
-  <data name="Tracking_SignalFillIn_NoseMouthStrength" xml:space="preserve">
-    <value>Nose and lip strength</value>
-  </data>
   <data name="Tracking_SignalFillIn_BrowFill" xml:space="preserve">
     <value>Brow frown</value>
   </data>
   <data name="Tracking_SignalFillIn_BrowFill_Tip" xml:space="preserve">
     <value>Copies a brow frown to the matching brow shape.</value>
   </data>
-  <data name="Tracking_SignalFillIn_BrowStrength" xml:space="preserve">
-    <value>Brow strength</value>
-  </data>
   <data name="Tracking_SignalFillIn_EyeLidFill" xml:space="preserve">
     <value>Eyelid squint and wide</value>
   </data>
   <data name="Tracking_SignalFillIn_EyeLidFill_Tip" xml:space="preserve">
     <value>For eye-only headsets. Uses how open your eyelids are.</value>
-  </data>
-  <data name="Tracking_SignalFillIn_EyeLidStrength" xml:space="preserve">
-    <value>Eyelid strength</value>
   </data>
   <data name="AvatarGap_AllSupported" xml:space="preserve">
     <value>All tracked shapes supported</value>
@@ -1005,9 +930,6 @@
   <data name="CalibrationHealth_EyeRight" xml:space="preserve">
     <value>Right eye opens {0}%</value>
   </data>
-  <data name="CalibrationHealth_Pinned" xml:space="preserve">
-    <value>Most ranges are still near full. Keep playing, or start over.</value>
-  </data>
   <data name="CalibrationHealth_Join" xml:space="preserve">
     <value>{0} · {1}</value>
   </data>
@@ -1016,9 +938,6 @@
   </data>
   <data name="Tracking_TrackingGlitchFixes_QuietMouth_Tip" xml:space="preserve">
     <value>Uses VRChat’s voice level to detect silence.</value>
-  </data>
-  <data name="Tracking_TrackingGlitchFixes_TwitchTrim" xml:space="preserve">
-    <value>Max twitch size</value>
   </data>
   <data name="Tracking_TrackingGlitchFixes_StuckEyelidFallback" xml:space="preserve">
     <value>Fix stuck eyelid</value>
@@ -1031,9 +950,6 @@
   </data>
   <data name="Tracking_TrackingGlitchFixes_RelaxOnFreeze_Tip" xml:space="preserve">
     <value>Eases your face to neutral when data stops changing.</value>
-  </data>
-  <data name="Tracking_TrackingGlitchFixes_FreezeSeconds" xml:space="preserve">
-    <value>Seconds before relaxing</value>
   </data>
   <data name="Tracking_ParameterAdjustment_EyeBrowRaiser" xml:space="preserve">
     <value>Brow raise</value>
@@ -1098,9 +1014,6 @@
   <data name="Tracking_ParameterAdjustment_MouthRaiser" xml:space="preserve">
     <value>Mouth raise</value>
   </data>
-  <data name="Tracking_ParameterAdjustment_Nose" xml:space="preserve">
-    <value>Nose</value>
-  </data>
   <data name="Tracking_ParameterAdjustment_NoseSneer" xml:space="preserve">
     <value>Nose sneer</value>
   </data>
@@ -1109,30 +1022,6 @@
   </data>
   <data name="Tracking_ParameterAdjustment_TongueMove" xml:space="preserve">
     <value>Tongue direction</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_TongueOther" xml:space="preserve">
-    <value>Other tongue shapes</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_Neck" xml:space="preserve">
-    <value>Neck</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_HeadRotationYaw" xml:space="preserve">
-    <value>Head turn</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_HeadRotationPitch" xml:space="preserve">
-    <value>Head nod</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_HeadRotationRoll" xml:space="preserve">
-    <value>Head tilt</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_HeadPositionX" xml:space="preserve">
-    <value>Head left and right</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_HeadPositionY" xml:space="preserve">
-    <value>Head up and down</value>
-  </data>
-  <data name="Tracking_ParameterAdjustment_HeadPositionZ" xml:space="preserve">
-    <value>Head forward and back</value>
   </data>
   <data name="Tracking_ParameterAdjustment_Reset" xml:space="preserve">
     <value>All ranges</value>

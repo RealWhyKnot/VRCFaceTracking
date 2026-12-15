@@ -3,7 +3,6 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using VRCFaceTracking.Core;
 using VRCFaceTracking.Core.Params.Data;
 using VRCFaceTracking.Core.Params.Data.Mutation;
 using VRCFaceTracking.Core.Services;
@@ -30,11 +29,10 @@ internal sealed class MutatorViewModel : ObservableRecipient
     private int _rebuildPosted;
     private int _rebuildDirty;
 
-    public MutatorViewModel(UnifiedTrackingMutator trackingMutator, DeveloperSettings developer, OscQueryService oscQuery)
+    public MutatorViewModel(UnifiedTrackingMutator trackingMutator, OscQueryService oscQuery)
     {
         _mutator = trackingMutator;
         _oscQuery = oscQuery;
-        Developer = developer;
         Channels =
         [
             new PreviewChannelViewModel(Resources.TrackingPreview_LeftEye, 0),
@@ -52,11 +50,8 @@ internal sealed class MutatorViewModel : ObservableRecipient
         Rebuild();
         trackingMutator.Mutations.CollectionChanged += OnSourceCollectionChanged;
         trackingMutator.PropertyChanged += OnMutatorChanged;
-        developer.PropertyChanged += OnDeveloperChanged;
         RefreshStatus();
     }
-
-    public DeveloperSettings Developer { get; }
 
     public AvatarGapReport? GapReport => _oscQuery.GapReport;
 
@@ -300,13 +295,5 @@ internal sealed class MutatorViewModel : ObservableRecipient
     {
         OnPropertyChanged(MasterOnArgs);
         RefreshCards();
-    }
-
-    private void OnDeveloperChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (string.Equals(e.PropertyName, nameof(DeveloperSettings.Enabled), StringComparison.Ordinal))
-        {
-            RefreshCards();
-        }
     }
 }

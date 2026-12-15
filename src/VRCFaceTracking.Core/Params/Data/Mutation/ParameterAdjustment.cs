@@ -29,11 +29,8 @@ public sealed class ParameterAdjustment : TrackingMutation
         (a => a.MouthPress, [UnifiedExpressions.MouthPressRight, UnifiedExpressions.MouthPressLeft]),
         (a => a.MouthX, [UnifiedExpressions.MouthUpperLeft, UnifiedExpressions.MouthUpperRight, UnifiedExpressions.MouthLowerLeft, UnifiedExpressions.MouthLowerRight]),
         (a => a.MouthRaiser, [UnifiedExpressions.MouthRaiserLower, UnifiedExpressions.MouthRaiserUpper]),
-        (a => a.Nose, [UnifiedExpressions.NasalConstrictLeft, UnifiedExpressions.NasalConstrictRight, UnifiedExpressions.NasalDilationLeft, UnifiedExpressions.NasalDilationRight]),
         (a => a.NoseSneer, [UnifiedExpressions.NoseSneerLeft, UnifiedExpressions.NoseSneerRight]),
-        (a => a.Neck, [UnifiedExpressions.NeckFlexLeft, UnifiedExpressions.NeckFlexRight, UnifiedExpressions.SoftPalateClose, UnifiedExpressions.ThroatSwallow]),
         (a => a.TongueMove, [UnifiedExpressions.TongueBendDown, UnifiedExpressions.TongueCurlUp, UnifiedExpressions.TongueDown, UnifiedExpressions.TongueUp, UnifiedExpressions.TongueLeft, UnifiedExpressions.TongueRight]),
-        (a => a.TongueOther, [UnifiedExpressions.TongueTwistLeft, UnifiedExpressions.TongueTwistRight, UnifiedExpressions.TongueFlat, UnifiedExpressions.TongueSquish, UnifiedExpressions.TongueRoll]),
         (a => a.TongueOut, [UnifiedExpressions.TongueOut]),
     ];
 
@@ -58,43 +55,9 @@ public sealed class ParameterAdjustment : TrackingMutation
     [MutationProperty("Mouth Press", true, Group = "Mouth")] public (float, float) MouthPress { get; set; } = new(0, 1);
     [MutationProperty("Mouth Sideways", true, Group = "Mouth")] public (float, float) MouthX { get; set; } = new(0, 1);
     [MutationProperty("Mouth Raiser", true, Group = "Mouth")] public (float, float) MouthRaiser { get; set; } = new(0, 1);
-    [MutationProperty("Nose", true, Group = "Nose")] public (float, float) Nose { get; set; } = new(0, 1);
     [MutationProperty("Nose Sneer", true, Group = "Nose")] public (float, float) NoseSneer { get; set; } = new(0, 1);
     [MutationProperty("Tongue Out", true, Group = "Tongue")] public (float, float) TongueOut { get; set; } = new(0, 1);
     [MutationProperty("Tongue Directions", true, Group = "Tongue")] public (float, float) TongueMove { get; set; } = new(0, 1);
-    [MutationProperty("Tongue Miscellaneous", true, Group = "Tongue")] public (float, float) TongueOther { get; set; } = new(0, 1);
-
-    [MutationProperty("Neck", true, Group = "Head and neck")] public (float, float) Neck { get; set; } = new(0, 1);
-    [MutationProperty("Head Rotation (Side-to-Side)", true, -1f, 1f, Group = "Head and neck")] public (float, float) HeadRotationYaw { get; set; } = new(-1, 1);
-    [MutationProperty("Head Rotation (Up-Down Tilt)", true, -1f, 1f, Group = "Head and neck")] public (float, float) HeadRotationPitch { get; set; } = new(-1, 1);
-    [MutationProperty("Head Rotation (Side Tilt)", true, -1f, 1f, Group = "Head and neck")] public (float, float) HeadRotationRoll { get; set; } = new(-1, 1);
-    [MutationProperty("Head Position (Side-to-Side)", true, -1f, 1f, Group = "Head and neck")] public (float, float) HeadPositionX { get; set; } = new(-1, 1);
-    [MutationProperty("Head Position (Up-Down)", true, -1f, 1f, Group = "Head and neck")] public (float, float) HeadPositionY { get; set; } = new(-1, 1);
-    [MutationProperty("Head Position (Forward-Back)", true, -1f, 1f, Group = "Head and neck")] public (float, float) HeadPositionZ { get; set; } = new(-1, 1);
-
-    internal const int CurrentHeadRangeVersion = 1;
-
-    public int HeadRangeVersion { get; set; }
-
-    internal async Task MigrateHeadRangesAsync(CancellationToken cancellationToken)
-    {
-        if (HeadRangeVersion >= CurrentHeadRangeVersion)
-        {
-            return;
-        }
-
-        HeadRotationYaw = WidenHeadRange(HeadRotationYaw);
-        HeadRotationPitch = WidenHeadRange(HeadRotationPitch);
-        HeadRotationRoll = WidenHeadRange(HeadRotationRoll);
-        HeadPositionX = WidenHeadRange(HeadPositionX);
-        HeadPositionY = WidenHeadRange(HeadPositionY);
-        HeadPositionZ = WidenHeadRange(HeadPositionZ);
-        HeadRangeVersion = CurrentHeadRangeVersion;
-        await SaveAsync(cancellationToken).ConfigureAwait(false);
-    }
-
-    private static (float, float) WidenHeadRange((float, float) range) =>
-        range is (0f, 1f) ? (-1f, 1f) : range;
 
     public override string Name => "Parameter Adjustment";
     public override string Description => "Adjust VRCFaceTracking Parameters.";
@@ -137,36 +100,6 @@ public sealed class ParameterAdjustment : TrackingMutation
                 weight = Rescale(weight, floor, ceiling);
             }
         }
-
-        if (HeadRotationYaw is not (-1f, 1f))
-        {
-            data.Head.HeadYaw = Rescale(data.Head.HeadYaw, HeadRotationYaw.Item1, HeadRotationYaw.Item2, -1f, 1f);
-        }
-
-        if (HeadRotationPitch is not (-1f, 1f))
-        {
-            data.Head.HeadPitch = Rescale(data.Head.HeadPitch, HeadRotationPitch.Item1, HeadRotationPitch.Item2, -1f, 1f);
-        }
-
-        if (HeadRotationRoll is not (-1f, 1f))
-        {
-            data.Head.HeadRoll = Rescale(data.Head.HeadRoll, HeadRotationRoll.Item1, HeadRotationRoll.Item2, -1f, 1f);
-        }
-
-        if (HeadPositionX is not (-1f, 1f))
-        {
-            data.Head.HeadPosX = Rescale(data.Head.HeadPosX, HeadPositionX.Item1, HeadPositionX.Item2, -1f, 1f);
-        }
-
-        if (HeadPositionY is not (-1f, 1f))
-        {
-            data.Head.HeadPosY = Rescale(data.Head.HeadPosY, HeadPositionY.Item1, HeadPositionY.Item2, -1f, 1f);
-        }
-
-        if (HeadPositionZ is not (-1f, 1f))
-        {
-            data.Head.HeadPosZ = Rescale(data.Head.HeadPosZ, HeadPositionZ.Item1, HeadPositionZ.Item2, -1f, 1f);
-        }
     }
 
     private bool IsAllDefault() =>
@@ -191,26 +124,17 @@ public sealed class ParameterAdjustment : TrackingMutation
         && MouthPress is (0f, 1f)
         && MouthX is (0f, 1f)
         && MouthRaiser is (0f, 1f)
-        && Nose is (0f, 1f)
         && NoseSneer is (0f, 1f)
         && TongueOut is (0f, 1f)
-        && TongueMove is (0f, 1f)
-        && TongueOther is (0f, 1f)
-        && Neck is (0f, 1f)
-        && HeadRotationYaw is (-1f, 1f)
-        && HeadRotationPitch is (-1f, 1f)
-        && HeadRotationRoll is (-1f, 1f)
-        && HeadPositionX is (-1f, 1f)
-        && HeadPositionY is (-1f, 1f)
-        && HeadPositionZ is (-1f, 1f);
+        && TongueMove is (0f, 1f);
 
     internal const float MinimumGap = 0.01f;
 
-    internal static float Rescale(float value, float floor, float ceiling, float outMin = 0f, float outMax = 1f)
+    internal static float Rescale(float value, float floor, float ceiling)
     {
         if (!float.IsFinite(value))
         {
-            return Math.Clamp(0f, outMin, outMax);
+            return 0f;
         }
 
         if (!float.IsFinite(floor))
@@ -223,13 +147,6 @@ public sealed class ParameterAdjustment : TrackingMutation
             ceiling = 1f;
         }
 
-        if (ceiling - floor < MinimumGap)
-        {
-            ceiling = floor + MinimumGap;
-        }
-
-        float t = (value - floor) / (ceiling - floor);
-        float rescaled = outMin + (t * (outMax - outMin));
-        return float.IsFinite(rescaled) ? Math.Clamp(rescaled, outMin, outMax) : Math.Clamp(0f, outMin, outMax);
+        return Math.Clamp((value - floor) / Math.Max(ceiling - floor, MinimumGap), 0f, 1f);
     }
 }
