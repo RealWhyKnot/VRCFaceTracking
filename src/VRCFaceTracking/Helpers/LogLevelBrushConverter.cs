@@ -12,7 +12,7 @@ internal sealed class LogLevelBrushConverter : IValueConverter
 {
     public static readonly LogLevelBrushConverter Instance = new();
 
-    private const string DimKey = "TextFillColorTertiaryBrush";
+    private const string DimKey = "TextFillColorSecondaryBrush";
     private const string WarningKey = "SystemFillColorCautionBrush";
     private const string CriticalKey = "SystemFillColorCriticalBrush";
 
