@@ -75,8 +75,10 @@ An off switch needs no extra label. A correction shows "Working now" when it cha
 
 ## Home
 
-- Title "Home", then a Tracking card, a Camera streams card, modules, and OSC status.
-- The Tracking card has an activity chip (Tracking, No new data, No tracking data, Paused for VRChat face tracking) and one row each for Eyes and Mouth and expression showing the module that supplies the signal.
+- Title "Home", then Tracking sources, Camera streams, modules, OSC status and the current avatar.
+- The Tracking sources card has an activity chip (Tracking, No new data, No tracking data) and one row each for Eyes and Mouth and expression showing the module that supplies the signal.
+- The avatar card shows the avatar name, its tracking mode, the total number of parameters and the subset that accept tracking data. The ID is available on hover. Show a waiting label until the first complete response. A valid empty avatar shows zero.
+- Only the fill-in card pauses for VRChat face tracking. Home and Tracking show whether data is arriving.
 - Two modules offering the same signal is normal. The second name appears as a neutral line ("Also provided by X"). It never uses error or warning colour.
 - Ownership and activity refresh on one UI timer at about 2 Hz, only while Home is visible.
 - Under the Tracking card description sits one neutral line, "Detected: Baballonia, Steam Frame". It is hidden when none are running. Detection reads running process names only and never starts anything.
@@ -89,6 +91,12 @@ An off switch needs no extra label. A correction shows "Working now" when it cha
 - A stream that stops sending for 5 seconds disappears. With no streams the card is hidden.
 - Supported pixel formats are Rgba8888, Bgra8888, Gray8 and Jpeg. Bad data shows the cover, never an error.
 - The Modules heading and list are hidden when no modules are installed.
+
+## Module registry and output
+
+- Show a badge only for installed modules, updates and pending restarts. Keep details beside the list. Offer local modules a folder link in place of registry data.
+- Show a clear search action when the filter has no matches and a retry action when the registry is unavailable.
+- Wrap log messages at the window edge. Preview up to three lines and show the complete selectable message on selection. Keep the newest entry in view until the reader scrolls up.
 
 ## Settings
 

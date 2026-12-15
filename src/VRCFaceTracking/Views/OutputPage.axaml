@@ -12,41 +12,41 @@
     <Grid RowDefinitions="Auto,*">
 
         <Border Grid.Row="0" Classes="card" Padding="8,6" Margin="0,0,0,10">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <WrapPanel Grid.Column="0" ItemSpacing="6" LineSpacing="6">
-                    <Button ToolTip.Tip="{x:Static s:Resources.CopyLogButtonTooltip}" Click="CopyToClipboard_Click">
-                        <StackPanel Classes="icon-label">
-                            <ui:SymbolIcon Symbol="Copy" />
-                            <TextBlock Text="{x:Static s:Resources.OutputCopyButtonContent}" />
-                        </StackPanel>
-                    </Button>
-                    <Button ToolTip.Tip="{x:Static s:Resources.SaveLogButtonTooltip}" Click="SaveToFile_Click">
-                        <StackPanel Classes="icon-label">
-                            <ui:SymbolIcon Symbol="Save" />
-                            <TextBlock Text="{x:Static s:Resources.OutputSaveButtonContent}" />
-                        </StackPanel>
-                    </Button>
-                    <Button ToolTip.Tip="{x:Static s:Resources.OpenLogsFolderButtonTooltip}" Click="OpenLogsFolder_Click">
-                        <StackPanel Classes="icon-label">
-                            <ui:SymbolIcon Symbol="OpenFolder" />
-                            <TextBlock Text="{x:Static s:Resources.OutputOpenFolderButtonContent}" />
-                        </StackPanel>
-                    </Button>
-                    <Button ToolTip.Tip="{x:Static s:Resources.OutputClearButtonTooltip}" Click="ClearLogs_Click">
-                        <StackPanel Classes="icon-label">
-                            <ui:SymbolIcon Symbol="Delete" />
-                            <TextBlock Text="{x:Static s:Resources.OutputClearButtonContent}" />
-                        </StackPanel>
-                    </Button>
-                    <ToggleButton x:Name="AutoScrollToggle" IsChecked="True" IsCheckedChanged="AutoScrollToggle_IsCheckedChanged">
-                        <StackPanel Classes="icon-label">
-                            <ui:SymbolIcon Symbol="ChevronDown" />
-                            <TextBlock Text="{x:Static s:Resources.OutputAutoScrollToggleContent}" />
-                        </StackPanel>
-                    </ToggleButton>
-                </WrapPanel>
-                <TextBlock Grid.Column="2" Classes="caption" Text="{Binding StatusMessage}" VerticalAlignment="Center" Margin="8,0" />
-            </Grid>
+            <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                    <WrapPanel ItemSpacing="6" LineSpacing="6">
+                        <Button ToolTip.Tip="{x:Static s:Resources.CopyLogButtonTooltip}" Click="CopyToClipboard_Click">
+                            <StackPanel Classes="icon-label">
+                                <ui:SymbolIcon Symbol="Copy" />
+                                <TextBlock Text="{x:Static s:Resources.OutputCopyButtonContent}" />
+                            </StackPanel>
+                        </Button>
+                        <Button ToolTip.Tip="{x:Static s:Resources.SaveLogButtonTooltip}" Click="SaveToFile_Click">
+                            <StackPanel Classes="icon-label">
+                                <ui:SymbolIcon Symbol="Save" />
+                                <TextBlock Text="{x:Static s:Resources.OutputSaveButtonContent}" />
+                            </StackPanel>
+                        </Button>
+                        <Button ToolTip.Tip="{x:Static s:Resources.OpenLogsFolderButtonTooltip}" Click="OpenLogsFolder_Click">
+                            <StackPanel Classes="icon-label">
+                                <ui:SymbolIcon Symbol="OpenFolder" />
+                                <TextBlock Text="{x:Static s:Resources.OutputOpenFolderButtonContent}" />
+                            </StackPanel>
+                        </Button>
+                        <Button ToolTip.Tip="{x:Static s:Resources.OutputClearButtonTooltip}" Click="ClearLogs_Click">
+                            <StackPanel Classes="icon-label">
+                                <ui:SymbolIcon Symbol="Delete" />
+                                <TextBlock Text="{x:Static s:Resources.OutputClearButtonContent}" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                    <CheckBox Grid.Column="1" x:Name="AutoScrollToggle" Margin="8,0,4,0" VerticalAlignment="Center"
+                              Content="{x:Static s:Resources.OutputAutoScrollToggleContent}"
+                              IsChecked="True" IsCheckedChanged="AutoScrollToggle_IsCheckedChanged" />
+                </Grid>
+                <TextBlock Classes="caption" Text="{Binding StatusMessage}" ToolTip.Tip="{Binding StatusMessage}"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
         </Border>
 
         <Border Grid.Row="1" Classes="card" Padding="4">
@@ -57,16 +57,17 @@
                      SelectionMode="Single"
                      FontFamily="Cascadia Mono, Consolas, Courier New, monospace"
                      FontSize="12"
-                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      ScrollViewer.VerticalScrollBarVisibility="Auto"
                      ScrollViewer.AllowAutoHide="False">
                 <ListBox.Styles>
                     <Style Selector="ListBoxItem">
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="MinHeight" Value="0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                     </Style>
                     <Style Selector="ListBox /template/ ScrollViewer">
-                        <Setter Property="Padding" Value="0,0,0,16" />
+                        <Setter Property="Padding" Value="0" />
                     </Style>
                 </ListBox.Styles>
                 <ListBox.ItemsPanel>
@@ -76,15 +77,21 @@
                 </ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
                     <DataTemplate x:DataType="models:LogLine">
-                        <TextBlock
-                            x:Name="LogText"
-                            Text="{Binding Message}"
-                            Padding="6,1"
-                            TextWrapping="NoWrap"
-                            Foreground="{Binding Level, Converter={StaticResource LogLevelBrushConverter}}" />
+                        <Grid>
+                            <TextBlock x:Name="LogText" Text="{Binding Message}" TextWrapping="Wrap"
+                                       Padding="2,1" MaxLines="3" TextTrimming="CharacterEllipsis"
+                                       IsVisible="{Binding !$parent[ListBoxItem].IsSelected}"
+                                       Foreground="{Binding Level, Converter={StaticResource LogLevelBrushConverter}}" />
+                            <ScrollViewer IsVisible="{Binding $parent[ListBoxItem].IsSelected}" MaxHeight="180"
+                                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <SelectableTextBlock Text="{Binding Message}" TextWrapping="Wrap" Padding="2,1" />
+                            </ScrollViewer>
+                        </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
         </Border>
+        <TextBlock Grid.Row="1" Classes="caption" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   Text="{x:Static s:Resources.Output_NoLogs}" IsVisible="{Binding !#LogItems.ItemCount}" />
     </Grid>
 </UserControl>

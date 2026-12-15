@@ -21,6 +21,7 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
 
     private OutputViewModel ViewModel => (OutputViewModel)DataContext!;
     private const double StickThreshold = 40;
+    private int _action;
     private bool _snapping;
     private bool _autoScroll = true;
     private bool _attached;
@@ -40,6 +41,7 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
             return;
         }
 
+        BeginAction();
         _attached = true;
         OutputPageLogger.AttachViewer();
     }
@@ -52,6 +54,7 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
         }
 
         _attached = false;
+        _action++;
         OutputPageLogger.DetachViewer();
     }
 
@@ -68,13 +71,13 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
             return;
         }
 
-        if (e.ExtentDelta.Y <= 0)
+        if (!ReferenceEquals(e.Source, scroll) || (e.ExtentDelta.Y <= 0 && e.ViewportDelta.Y >= 0))
         {
             return;
         }
 
         double prevExtent = scroll.Extent.Height - e.ExtentDelta.Y;
-        double prevTarget = prevExtent - scroll.Viewport.Height;
+        double prevTarget = prevExtent - (scroll.Viewport.Height - e.ViewportDelta.Y);
         double prevOffsetY = scroll.Offset.Y - e.OffsetDelta.Y;
         bool wasAtBottom = prevTarget <= 0 || prevTarget - prevOffsetY <= StickThreshold;
         if (!wasAtBottom)
@@ -96,27 +99,44 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
     private static string JoinedLogText()
         => string.Join(Environment.NewLine, OutputPageLogger.AllLogs.Select(l => l.Message));
 
+    private int BeginAction()
+    {
+        ViewModel.StatusMessage = string.Empty;
+        return ++_action;
+    }
+
+    private void FinishAction(int action, string message)
+    {
+        if (_action == action)
+        {
+            ViewModel.StatusMessage = message;
+        }
+    }
+
     private async void CopyToClipboard_Click(object? sender, RoutedEventArgs e)
     {
+        int action = BeginAction();
         IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
         if (clipboard == null)
         {
+            FinishAction(action, Strings.Resources.OutputActionFailed);
             return;
         }
 
         try
         {
             await clipboard.SetTextAsync(JoinedLogText());
-            ViewModel.StatusMessage = Strings.Resources.CopiedToClipboard;
+            FinishAction(action, Strings.Resources.CopiedToClipboard);
         }
         catch (Exception ex) when (ex is TimeoutException or COMException)
         {
-            ViewModel.StatusMessage = Strings.Resources.OutputActionFailed;
+            FinishAction(action, Strings.Resources.OutputActionFailed);
         }
     }
 
     private async void SaveToFile_Click(object? sender, RoutedEventArgs e)
     {
+        int action = BeginAction();
         var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel == null)
         {
@@ -135,13 +155,13 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
         }
         catch (COMException)
         {
-            ViewModel.StatusMessage = Strings.Resources.OutputActionFailed;
+            FinishAction(action, Strings.Resources.OutputActionFailed);
             return;
         }
 
         if (file == null)
         {
-            ViewModel.StatusMessage = Strings.Resources.OperationCancelled;
+            FinishAction(action, Strings.Resources.OperationCancelled);
             return;
         }
 
@@ -152,11 +172,11 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
             await using Stream stream = await file.OpenWriteAsync();
             await Task.Run(() => WriteLinesAsync(stream, lines, CancellationToken.None));
 
-            ViewModel.StatusMessage = string.Format(CultureInfo.CurrentCulture, LogSavedFormat, file.Name);
+            FinishAction(action, string.Format(CultureInfo.CurrentCulture, LogSavedFormat, file.Name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ViewModel.StatusMessage = string.Format(CultureInfo.CurrentCulture, LogSaveFailedFormat, file.Name);
+            FinishAction(action, string.Format(CultureInfo.CurrentCulture, LogSaveFailedFormat, file.Name));
         }
     }
 
@@ -189,24 +209,28 @@ internal sealed partial class OutputPage : UserControl, INotifyNavigated
 
     private async void OpenLogsFolder_Click(object? sender, RoutedEventArgs e)
     {
+        int action = BeginAction();
         try
         {
             string dir = Core.Logging.LogDirectories.Current;
             Directory.CreateDirectory(dir);
             ILauncher? launcher = TopLevel.GetTopLevel(this)?.Launcher;
-            if (launcher != null)
+            if (launcher == null || !await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(dir)))
             {
-                await launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(dir));
+                FinishAction(action, Strings.Resources.OutputActionFailed);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ViewModel.StatusMessage = Strings.Resources.OutputActionFailed;
+            FinishAction(action, Strings.Resources.OutputActionFailed);
         }
     }
 
     private void ClearLogs_Click(object? sender, RoutedEventArgs e)
-        => OutputPageLogger.Clear();
+    {
+        BeginAction();
+        OutputPageLogger.Clear();
+    }
 
     private void AutoScrollToggle_IsCheckedChanged(object? sender, RoutedEventArgs e)
     {
