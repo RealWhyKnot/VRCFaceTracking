@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="79" height="38" viewBox="0 0 79 38" role="img" aria-labelledby="title">
+  <title id="title">Install</title>
+  <rect x=".6" y=".6" width="77.8" height="36.8" rx="6" fill="#292a2e"/>
+  <path d="M32 1 29 37H7a6 6 0 0 1-6-6V7a6 6 0 0 1 6-6Z" fill="#1e2023"/>
+  <rect x=".6" y=".6" width="77.8" height="36.8" rx="6" fill="none" stroke="#616369" stroke-width="1.2"/>
+  <g transform="translate(-2 0)" fill="none" stroke="#ffa4ad" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m17 10-8 4.5v9l8 4.5 8-4.5v-9L17 10Zm0 9 8-4.5M9 14.5l8 4.5V28m-4-15.75 8 4.5"/>
+  </g>
+  <text x="54.5" y="24" text-anchor="middle" fill="#faf9f7" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="-.3">Install</text>
+</svg>

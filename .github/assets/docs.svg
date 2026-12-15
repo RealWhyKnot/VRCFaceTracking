@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="71" height="38" viewBox="0 0 71 38" role="img" aria-labelledby="title">
+  <title id="title">Docs</title>
+  <rect x=".6" y=".6" width="69.8" height="36.8" rx="6" fill="#292a2e"/>
+  <path d="M32 1 29 37H7a6 6 0 0 1-6-6V7a6 6 0 0 1 6-6Z" fill="#1e2023"/>
+  <rect x=".6" y=".6" width="69.8" height="36.8" rx="6" fill="none" stroke="#616369" stroke-width="1.2"/>
+  <g transform="translate(-2 0)" fill="none" stroke="#ffa4ad" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 13q-3-2.5-8-1.6v14Q14 24.5 17 27q3-2.5 8-1.6v-14q-5-.9-8 1.6Zm0 0v14"/>
+  </g>
+  <text x="50.5" y="24" text-anchor="middle" fill="#faf9f7" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="14" font-weight="600" letter-spacing="-.3">Docs</text>
+</svg>
