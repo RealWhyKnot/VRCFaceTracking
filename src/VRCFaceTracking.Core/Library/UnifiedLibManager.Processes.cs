@@ -134,6 +134,58 @@ public sealed partial class UnifiedLibManager
         });
     }
 
+    private void ReinitializeModule(ModuleRuntimeInfo module)
+    {
+        if (module.TeardownRequested || IsTearingDown)
+        {
+            return;
+        }
+
+        module.TeardownRequested = true;
+        int generation = Volatile.Read(ref _initGeneration);
+        _ = Task.Run(() => ReinitializeModuleCore(module, generation), CancellationToken.None);
+    }
+
+    private void ReinitializeModuleCore(ModuleRuntimeInfo module, int generation)
+    {
+        lock (_modulesLock)
+        {
+            _moduleThreads.Remove(module);
+            _availableSandboxModules.Remove(module);
+        }
+
+        ModuleMetadataInternal info = module.ModuleInformation;
+        _dispatcherService.Run(() =>
+        {
+            info.Crashed = false;
+            info.CrashDescription = string.Empty;
+            RecomputeCapabilityAssignmentsCore(ApplyAssignment(info, TrackingCapability.None));
+        });
+
+        TeardownOneModule(module);
+        module.Process?.Dispose();
+
+        if (module.StatusChangedHandler != null)
+        {
+            info.PropertyChanged -= module.StatusChangedHandler;
+            module.StatusChangedHandler = null;
+        }
+
+        if (IsTearingDown || generation != Volatile.Read(ref _initGeneration))
+        {
+            return;
+        }
+
+        if (StartModuleProcess(module.SandboxModulePath, info, module.SpawnOrder))
+        {
+            LogRestartedModuleProcess(_logger, module.ModuleClassName);
+        }
+        else
+        {
+            MarkModuleCrashed(module, "failed to restart the module process");
+        }
+    }
+
     private async Task RestartModuleAsync(ModuleRuntimeInfo deadModule, TimeSpan delay, int generation, CancellationToken cancellationToken)
     {
         lock (_modulesLock)

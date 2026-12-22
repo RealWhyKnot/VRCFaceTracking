@@ -180,15 +180,19 @@ public sealed partial class UnifiedLibManager
 
     private void HandleReplyInit(VrcftSandboxServer server, ReplyInitPacket reply, ModuleRuntimeInfo module, int port)
     {
-        module.ModuleInformation.Name = reply.ModuleInformationName;
+        module.ModuleInformation.Name = string.IsNullOrWhiteSpace(reply.ModuleInformationName)
+            ? module.ModuleClassName
+            : reply.ModuleInformationName;
         module.EyeInitialized = reply.EyeSuccess;
         module.ExpressionInitialized = reply.ExpressionSuccess;
 
         LogGotInitModuleEyeExpr(_logger, module.ModuleClassName, reply.EyeSuccess, reply.ExpressionSuccess);
 
-        if (!reply.EyeSuccess && !reply.ExpressionSuccess)
+        if (!reply.EyeSuccess && !reply.ExpressionSuccess && !IsSuppressedByCapabilityOverride(module))
         {
             InitProgress.Resolve(module.SandboxModulePath);
+            module.TeardownRequested = true;
+            server.SendData(new EventTeardownPacket(), port);
             return;
         }
 

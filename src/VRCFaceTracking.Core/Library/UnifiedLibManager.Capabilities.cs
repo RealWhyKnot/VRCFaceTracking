@@ -51,11 +51,11 @@ public sealed partial class UnifiedLibManager
 
         _ = SaveCapabilityOverridesAsync(snapshot, CancellationToken.None);
 
-        TrackingCapability allowedMask = info.AllowedCapabilities ?? TrackingCapability.All;
-        if (((allowedMask & TrackingCapabilities.EyeHalf) != TrackingCapability.None && info.SupportedEye && !module.EyeInitialized) ||
-            ((allowedMask & TrackingCapabilities.ExpressionHalf) != TrackingCapability.None && info.SupportedExpression && !module.ExpressionInitialized))
+        if (NeedsReinitialization(module))
         {
             LogInitializedWithoutOneHalvesNow(_logger, module.ModuleClassName);
+            ReinitializeModule(module);
+            return;
         }
 
         RecomputeCapabilityAssignments();
@@ -154,6 +154,28 @@ public sealed partial class UnifiedLibManager
             ? ModuleState.Active
             : ModuleState.Uninitialized;
         return (revoked, eyeStatus, expressionStatus);
+    }
+
+    internal static bool IsSuppressedByCapabilityOverride(ModuleRuntimeInfo module)
+    {
+        if (!module.SupportsEyeTracking && !module.SupportsExpressionTracking)
+        {
+            return false;
+        }
+
+        TrackingCapability allowed = module.ModuleInformation.AllowedCapabilities ?? TrackingCapability.All;
+        bool eyeAllowed = module.SupportsEyeTracking && (allowed & TrackingCapabilities.EyeHalf) != TrackingCapability.None;
+        bool expressionAllowed = module.SupportsExpressionTracking && (allowed & TrackingCapabilities.ExpressionHalf) != TrackingCapability.None;
+        return !eyeAllowed && !expressionAllowed;
+    }
+
+    internal static bool NeedsReinitialization(ModuleRuntimeInfo module)
+    {
+        ModuleMetadataInternal info = module.ModuleInformation;
+        TrackingCapability allowedMask = info.AllowedCapabilities ?? TrackingCapability.All;
+        bool needsEye = (allowedMask & TrackingCapabilities.EyeHalf) != TrackingCapability.None && info.SupportedEye && !module.EyeInitialized;
+        bool needsExpression = (allowedMask & TrackingCapabilities.ExpressionHalf) != TrackingCapability.None && info.SupportedExpression && !module.ExpressionInitialized;
+        return needsEye || needsExpression;
     }
 
     internal static void ResetTrackingData(TrackingCapability groups)
