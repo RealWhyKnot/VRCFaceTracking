@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using VRCFaceTracking.Core.Params.Data;
 
 namespace VRCFaceTracking.Core.Library;
 
@@ -95,7 +96,10 @@ public sealed partial class UnifiedLibManager
         return TrackingOwnershipSnapshot.Build(claims);
     }
 
-    private void RecomputeCapabilityAssignments() => _dispatcherService.Run(() =>
+    private void RecomputeCapabilityAssignments(TrackingCapability extraRevoked = TrackingCapability.None) =>
+        _dispatcherService.Run(() => RecomputeCapabilityAssignmentsCore(extraRevoked));
+
+    private void RecomputeCapabilityAssignmentsCore(TrackingCapability extraRevoked)
     {
         ModuleRuntimeInfo[] modules;
         lock (_modulesLock)
@@ -103,8 +107,24 @@ public sealed partial class UnifiedLibManager
             modules = [.. _availableSandboxModules.OrderBy(m => m.SpawnOrder)];
         }
 
-        var participants = new List<ModuleRuntimeInfo>(modules.Length);
-        var candidates = new List<CapabilityCandidate>(modules.Length);
+        (TrackingCapability revoked, ModuleState eyeStatus, ModuleState expressionStatus) =
+            ApplyCapabilityAssignments(modules, extraRevoked);
+        EyeStatus = eyeStatus;
+        ExpressionStatus = expressionStatus;
+
+        if (revoked != TrackingCapability.None)
+        {
+            ResetTrackingData(revoked);
+        }
+    }
+
+    internal static (TrackingCapability Revoked, ModuleState EyeStatus, ModuleState ExpressionStatus) ApplyCapabilityAssignments(
+        IReadOnlyList<ModuleRuntimeInfo> modules,
+        TrackingCapability extraRevoked = TrackingCapability.None)
+    {
+        var participants = new List<ModuleRuntimeInfo>(modules.Count);
+        var candidates = new List<CapabilityCandidate>(modules.Count);
+        TrackingCapability revoked = extraRevoked;
         foreach (ModuleRuntimeInfo module in modules)
         {
             ModuleMetadataInternal info = module.ModuleInformation;
@@ -117,25 +137,43 @@ public sealed partial class UnifiedLibManager
             }
             else
             {
-                ApplyAssignment(info, TrackingCapability.None);
+                revoked |= ApplyAssignment(info, TrackingCapability.None);
             }
         }
 
         TrackingCapability[] assigned = CapabilityAssigner.Assign(candidates);
         for (int i = 0; i < participants.Count; i++)
         {
-            ApplyAssignment(participants[i].ModuleInformation, assigned[i]);
+            revoked |= ApplyAssignment(participants[i].ModuleInformation, assigned[i]);
         }
 
-        EyeStatus = participants.Any(m => m.EyeInitialized) ? ModuleState.Active : ModuleState.Uninitialized;
-        ExpressionStatus = participants.Any(m => m.ExpressionInitialized) ? ModuleState.Active : ModuleState.Uninitialized;
-    });
+        ModuleState eyeStatus = participants.Any(m => m.EyeInitialized && m.ModuleInformation.UsingEye)
+            ? ModuleState.Active
+            : ModuleState.Uninitialized;
+        ModuleState expressionStatus = participants.Any(m => m.ExpressionInitialized && m.ModuleInformation.UsingExpression)
+            ? ModuleState.Active
+            : ModuleState.Uninitialized;
+        return (revoked, eyeStatus, expressionStatus);
+    }
 
-    private static void ApplyAssignment(ModuleMetadataInternal info, TrackingCapability assigned)
+    internal static void ResetTrackingData(TrackingCapability groups)
     {
+        using (UnifiedTracking.LockData())
+        {
+            TrackingCapabilities.ResetData(UnifiedTracking.Data, groups);
+        }
+
+        SignalCapabilityTracker.Shared.Reset();
+        UnifiedTracking.MarkDataUpdated();
+    }
+
+    private static TrackingCapability ApplyAssignment(ModuleMetadataInternal info, TrackingCapability assigned)
+    {
+        TrackingCapability revoked = info.EffectiveCapabilities & ~assigned;
         info.EffectiveCapabilities = assigned;
         info.UsingEye = (assigned & TrackingCapabilities.EyeHalf) != TrackingCapability.None;
         info.UsingExpression = (assigned & TrackingCapabilities.ExpressionHalf) != TrackingCapability.None;
+        return revoked;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to load module capability overrides: {Message}")]

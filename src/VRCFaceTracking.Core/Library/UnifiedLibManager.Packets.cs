@@ -296,19 +296,31 @@ public sealed partial class UnifiedLibManager
             return;
         }
 
-        TrackingCapability capabilities = module.ModuleInformation.EffectiveCapabilities;
-        bool accepted = module.TryAcceptSample(reply.SampleTicks, capabilities);
-        if (accepted)
-        {
-            using (UnifiedTracking.LockData())
-            {
-                reply.UpdateGlobalState(capabilities);
-            }
-        }
+        bool accepted = ApplyReplyUpdate(reply, module);
 
         if (_logger.IsEnabled(LogLevel.Debug))
         {
             _ipcLatency.Record(reply, accepted);
+        }
+    }
+
+    internal static bool ApplyReplyUpdate(ReplyUpdatePacket reply, ModuleRuntimeInfo module)
+    {
+        using (UnifiedTracking.LockData())
+        {
+            if (module.Status != ModuleState.Active || !module.ModuleInformation.Active)
+            {
+                return false;
+            }
+
+            TrackingCapability capabilities = module.ModuleInformation.EffectiveCapabilities;
+            if (capabilities == TrackingCapability.None || !module.TryAcceptSample(reply.SampleTicks, capabilities))
+            {
+                return false;
+            }
+
+            reply.UpdateGlobalState(capabilities);
+            return true;
         }
     }
 

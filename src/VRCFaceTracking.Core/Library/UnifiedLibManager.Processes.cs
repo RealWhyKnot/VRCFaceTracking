@@ -143,8 +143,7 @@ public sealed partial class UnifiedLibManager
         }
 
         ModuleMetadataInternal info = deadModule.ModuleInformation;
-        ApplyAssignment(info, TrackingCapability.None);
-        RecomputeCapabilityAssignments();
+        _dispatcherService.Run(() => RecomputeCapabilityAssignmentsCore(ApplyAssignment(info, TrackingCapability.None)));
 
         if (delay > TimeSpan.Zero)
         {
