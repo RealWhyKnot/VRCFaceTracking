@@ -57,7 +57,7 @@ internal sealed partial class SettingsPage : UserControl, INotifyNavigated
     {
         if (e.Key == Key.Enter)
         {
-            TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus();
+            TopLevel.GetTopLevel(this)?.FocusManager?.Focus(element: null);
         }
     }
 

@@ -128,7 +128,7 @@
         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
     </Style>
 
-    <Style Selector="ui|SymbolIcon.chevron">
+    <Style Selector="ui|FASymbolIcon.chevron">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -199,7 +199,7 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <Style Selector="Button.tracking-icon-button > ui|SymbolIcon">
+    <Style Selector="Button.tracking-icon-button > ui|FASymbolIcon">
         <Setter Property="FontSize" Value="14" />
     </Style>
 

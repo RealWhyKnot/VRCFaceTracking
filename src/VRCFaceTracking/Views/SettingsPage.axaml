@@ -14,7 +14,7 @@
                 <TextBlock Classes="tracking-row-label" Text="{Binding Label}" />
                 <TextBox Classes="connection-field"
                          Classes.invalid="{Binding HasError}"
-                         Watermark="{Binding Watermark}"
+                         PlaceholderText="{Binding Watermark}"
                          Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                          AutomationProperties.Name="{Binding Label}"
                          KeyDown="Field_KeyDown" />
@@ -278,8 +278,8 @@
                     <ToggleButton x:Name="ContributorsToggle" Classes="tracking-more">
                         <StackPanel Classes="icon-label">
                             <TextBlock Text="{x:Static s:Resources.ContributorsHeader}" />
-                            <ui:SymbolIcon Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !#ContributorsToggle.IsChecked}" />
-                            <ui:SymbolIcon Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding #ContributorsToggle.IsChecked}" />
+                            <ui:FASymbolIcon Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !#ContributorsToggle.IsChecked}" />
+                            <ui:FASymbolIcon Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding #ContributorsToggle.IsChecked}" />
                         </StackPanel>
                     </ToggleButton>
                     <StackPanel IsVisible="{Binding #ContributorsToggle.IsChecked}">

@@ -114,7 +114,7 @@
                                 IsVisible="{Binding !IsDefault}"
                                 ToolTip.Tip="{x:Static s:Resources.TrackingRange_Reset}"
                                 AutomationProperties.Name="{Binding ResetName}">
-                            <ui:SymbolIcon Symbol="Undo" />
+                            <ui:FASymbolIcon Symbol="Undo" />
                         </Button>
                     </Grid>
                 </StackPanel>
@@ -153,8 +153,8 @@
                                       IsChecked="{Binding IsExpanded, Mode=TwoWay}"
                                       AutomationProperties.Name="{Binding Title}">
                             <Grid Width="{StaticResource RowMinHeight}" HorizontalAlignment="Right">
-                                <ui:SymbolIcon Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !IsExpanded}" />
-                                <ui:SymbolIcon Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding IsExpanded}" />
+                                <ui:FASymbolIcon Classes="chevron" Symbol="ChevronDown" IsVisible="{Binding !IsExpanded}" />
+                                <ui:FASymbolIcon Classes="chevron" Symbol="ChevronUp" IsVisible="{Binding IsExpanded}" />
                             </Grid>
                         </ToggleButton>
                         <StackPanel Grid.Column="0" Classes="tracking-label" IsHitTestVisible="False">

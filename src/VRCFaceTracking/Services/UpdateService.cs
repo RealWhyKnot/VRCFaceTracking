@@ -127,27 +127,27 @@ internal sealed partial class UpdateService
 
     private async Task OfferAsync(GithubRelease release, CancellationToken cancellationToken)
     {
-        ContentDialogResult choice = await ShowDialogAsync(() => new ContentDialog
+        FAContentDialogResult choice = await ShowDialogAsync(() => new FAContentDialog
         {
             Title = Resources.UpdateDialogTitle,
             Content = string.Format(CultureInfo.CurrentCulture, DialogFormat, release.TagName),
             PrimaryButtonText = Resources.UpdateDialogUpdate,
             SecondaryButtonText = Resources.UpdateDialogSkip,
             CloseButtonText = Resources.UpdateDialogLater,
-            DefaultButton = ContentDialogButton.Primary,
+            DefaultButton = FAContentDialogButton.Primary,
         }, cancellationToken);
 
         switch (choice)
         {
-            case ContentDialogResult.Primary:
+            case FAContentDialogResult.Primary:
                 await InstallAsync(release, cancellationToken);
                 break;
-            case ContentDialogResult.Secondary:
+            case FAContentDialogResult.Secondary:
                 _settings.SkippedTag = release.TagName;
                 await _localSettings.SaveAsync(_settings, cancellationToken);
                 LogUserSkippedRelease(_logger, release.TagName);
                 break;
-            case ContentDialogResult.None:
+            case FAContentDialogResult.None:
             default:
                 LogUserDeferredRelease(_logger, release.TagName);
                 break;
@@ -173,11 +173,11 @@ internal sealed partial class UpdateService
             ?? throw new InvalidDataException($"Release {release.TagName} has no asset {integrityName}");
 
         ProgressBar? bar = null;
-        ContentDialog? progress = null;
+        FAContentDialog? progress = null;
         await OnUiAsync(() =>
         {
             bar = new ProgressBar { Minimum = 0, Maximum = 1, IsIndeterminate = true };
-            progress = new ContentDialog
+            progress = new FAContentDialog
             {
                 Title = Resources.UpdateDownloadingTitle,
                 Content = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = archiveName }, bar } },
@@ -346,16 +346,16 @@ internal sealed partial class UpdateService
         return client;
     }
 
-    private static Task<ContentDialogResult> ShowMessageAsync(string title, string content, CancellationToken cancellationToken) => ShowDialogAsync(() => new ContentDialog
+    private static Task<FAContentDialogResult> ShowMessageAsync(string title, string content, CancellationToken cancellationToken) => ShowDialogAsync(() => new FAContentDialog
     {
         Title = title,
         Content = content,
         CloseButtonText = Resources.UpdateUpToDateClose,
     }, cancellationToken);
 
-    private static async Task<ContentDialogResult> ShowDialogAsync(Func<ContentDialog> build, CancellationToken cancellationToken)
+    private static async Task<FAContentDialogResult> ShowDialogAsync(Func<FAContentDialog> build, CancellationToken cancellationToken)
     {
-        Task<ContentDialogResult> shown = await Dispatcher.UIThread.InvokeAsync(() => build().ShowAsync(), DispatcherPriority.Normal, cancellationToken);
+        Task<FAContentDialogResult> shown = await Dispatcher.UIThread.InvokeAsync(() => build().ShowAsync(), DispatcherPriority.Normal, cancellationToken);
         return await shown;
     }
 

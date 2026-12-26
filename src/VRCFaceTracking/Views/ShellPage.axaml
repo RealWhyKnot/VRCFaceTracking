@@ -5,7 +5,7 @@
     xmlns:s="using:VRCFaceTracking.Strings"
     x:Class="VRCFaceTracking.Views.ShellPage">
 
-    <ui:NavigationView
+    <ui:FANavigationView
         x:Name="NavView"
         IsBackButtonVisible="False"
         IsPaneToggleButtonVisible="True"
@@ -13,28 +13,28 @@
         PaneDisplayMode="Auto"
         SelectionChanged="OnNavigationSelectionChanged">
 
-        <ui:NavigationView.MenuItems>
-            <ui:NavigationViewItem Tag="Main" Content="{x:Static s:Resources.Shell_Main_Content}">
-                <ui:NavigationViewItem.IconSource>
-                    <ui:SymbolIconSource Symbol="Home" />
-                </ui:NavigationViewItem.IconSource>
-            </ui:NavigationViewItem>
-            <ui:NavigationViewItem Tag="Output" Content="{x:Static s:Resources.Shell_Output_Content}">
-                <ui:NavigationViewItem.IconSource>
-                    <ui:SymbolIconSource Symbol="List" />
-                </ui:NavigationViewItem.IconSource>
-            </ui:NavigationViewItem>
-            <ui:NavigationViewItem Tag="ModuleRegistry" Content="{x:Static s:Resources.Shell_ModuleRegistry_Content}">
-                <ui:NavigationViewItem.IconSource>
-                    <ui:SymbolIconSource Symbol="Document" />
-                </ui:NavigationViewItem.IconSource>
-            </ui:NavigationViewItem>
-            <ui:NavigationViewItem Tag="Mutator" Content="{x:Static s:Resources.Shell_TrackingSettings_Content}">
-                <ui:NavigationViewItem.IconSource>
-                    <ui:SymbolIconSource Symbol="Edit" />
-                </ui:NavigationViewItem.IconSource>
-            </ui:NavigationViewItem>
-        </ui:NavigationView.MenuItems>
+        <ui:FANavigationView.MenuItems>
+            <ui:FANavigationViewItem Tag="Main" Content="{x:Static s:Resources.Shell_Main_Content}">
+                <ui:FANavigationViewItem.IconSource>
+                    <ui:FASymbolIconSource Symbol="Home" />
+                </ui:FANavigationViewItem.IconSource>
+            </ui:FANavigationViewItem>
+            <ui:FANavigationViewItem Tag="Output" Content="{x:Static s:Resources.Shell_Output_Content}">
+                <ui:FANavigationViewItem.IconSource>
+                    <ui:FASymbolIconSource Symbol="List" />
+                </ui:FANavigationViewItem.IconSource>
+            </ui:FANavigationViewItem>
+            <ui:FANavigationViewItem Tag="ModuleRegistry" Content="{x:Static s:Resources.Shell_ModuleRegistry_Content}">
+                <ui:FANavigationViewItem.IconSource>
+                    <ui:FASymbolIconSource Symbol="Document" />
+                </ui:FANavigationViewItem.IconSource>
+            </ui:FANavigationViewItem>
+            <ui:FANavigationViewItem Tag="Mutator" Content="{x:Static s:Resources.Shell_TrackingSettings_Content}">
+                <ui:FANavigationViewItem.IconSource>
+                    <ui:FASymbolIconSource Symbol="Edit" />
+                </ui:FANavigationViewItem.IconSource>
+            </ui:FANavigationViewItem>
+        </ui:FANavigationView.MenuItems>
 
         <TransitioningContentControl
             x:Name="PageHost"
@@ -45,5 +45,5 @@
             HorizontalContentAlignment="Stretch"
             VerticalContentAlignment="Stretch" />
 
-    </ui:NavigationView>
+    </ui:FANavigationView>
 </UserControl>

@@ -1,7 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Data.Core.Plugins;
 using Avalonia.Markup.Xaml;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Styling;
@@ -30,7 +29,6 @@ internal sealed partial class App : Application
 
     public static bool StartServices = true;
     public static bool EnableMotion = true;
-    private static bool DataValidatorTrimmed;
 
     internal static readonly LogLevelGate LogGate = new();
     private static readonly LoggingSettings LoggingSettings = new();
@@ -97,12 +95,6 @@ internal sealed partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (!DataValidatorTrimmed)
-        {
-            BindingPlugins.DataValidators.RemoveAt(0);
-            DataValidatorTrimmed = true;
-        }
-
         if (AppHost == null)
         {
             AppHost = Host

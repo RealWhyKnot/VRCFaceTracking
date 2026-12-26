@@ -96,7 +96,7 @@
         <Setter Property="FontSize" Value="{StaticResource FontSizeCaption}" />
     </Style>
 
-    <Style Selector="StackPanel.camera-cue ui|SymbolIcon">
+    <Style Selector="StackPanel.camera-cue ui|FASymbolIcon">
         <Setter Property="Foreground" Value="{StaticResource CameraCoverTextBrush}" />
     </Style>
 

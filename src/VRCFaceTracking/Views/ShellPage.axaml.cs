@@ -102,7 +102,7 @@ internal sealed partial class ShellPage : UserControl
         }
     }
 
-    private void OnNavigationSelectionChanged(object? sender, NavigationViewSelectionChangedEventArgs e)
+    private void OnNavigationSelectionChanged(object? sender, FANavigationViewSelectionChangedEventArgs e)
     {
         if (e.IsSettingsSelected)
         {
@@ -110,7 +110,7 @@ internal sealed partial class ShellPage : UserControl
             return;
         }
 
-        if (e.SelectedItem is NavigationViewItem { Tag: string tag })
+        if (e.SelectedItem is FANavigationViewItem { Tag: string tag })
         {
             ShowPage(tag switch
             {

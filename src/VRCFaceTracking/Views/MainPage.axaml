@@ -31,18 +31,19 @@
                 <Border Classes="camera-frame">
                     <Grid>
                         <TextBlock Classes="tracking-waiting camera-waiting" Text="{Binding Detail}" IsVisible="{Binding !HasFrame}" />
-                        <Viewbox Stretch="Uniform" IsVisible="{Binding HasFrame}">
-                            <Grid>
-                                <Image Classes="camera-image" Classes.blurred="{Binding IsBlurred}" Source="{Binding Source}" />
-                                <Grid IsVisible="{Binding ShowGuides}" IsHitTestVisible="False">
-                                    <Border Classes="camera-guide horizontal" />
-                                    <Border Classes="camera-guide vertical" />
-                                </Grid>
+                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HasFrame}">
+                            <Image Classes="camera-image"
+                                   Classes.blurred="{Binding IsBlurred}"
+                                   Stretch="Uniform"
+                                   Source="{Binding Source}" />
+                            <Grid IsVisible="{Binding ShowGuides}" IsHitTestVisible="False">
+                                <Border Classes="camera-guide horizontal" />
+                                <Border Classes="camera-guide vertical" />
                             </Grid>
-                        </Viewbox>
+                        </Grid>
                         <Border Classes="camera-cover" IsVisible="{Binding ShowCover}">
                             <StackPanel Classes="icon-label camera-cue" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <ui:SymbolIcon Symbol="View" />
+                                <ui:FASymbolIcon Symbol="View" />
                                 <TextBlock Text="{x:Static s:Resources.Camera_HiddenCue}" />
                             </StackPanel>
                         </Border>
@@ -63,19 +64,19 @@
         <StackPanel Classes="page-stack" Grid.IsSharedSizeScope="True">
             <TextBlock Classes="page-title" Text="{x:Static s:Resources.Shell_Main_Content}" />
 
-            <ui:InfoBar
+            <ui:FAInfoBar
                 IsOpen="True"
                 IsClosable="False"
                 Severity="Informational"
                 Title="{Binding InputNoticeTitle}"
                 Message="{Binding InputNoticeMessage}">
-                <ui:InfoBar.IsVisible>
+                <ui:FAInfoBar.IsVisible>
                     <MultiBinding Converter="{x:Static BoolConverters.And}">
                         <Binding Path="NoModulesInstalled" />
                         <Binding Path="!Tracking.HasSource" />
                     </MultiBinding>
-                </ui:InfoBar.IsVisible>
-            </ui:InfoBar>
+                </ui:FAInfoBar.IsVisible>
+            </ui:FAInfoBar>
 
             <Border Classes="card tracking-card">
                 <StackPanel DataContext="{Binding Tracking}" x:DataType="vm:HomeTrackingViewModel">
@@ -137,7 +138,7 @@
 
             <Border Classes="card" IsVisible="{Binding LibManager.InitProgress.IsInitializing}">
                 <StackPanel Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
-                    <ui:ProgressRing Width="32" Height="32"
+                    <ui:FAProgressRing Width="32" Height="32"
                                      IsIndeterminate="{Binding LibManager.InitProgress.HasPending}"
                                      IsVisible="{Binding LibManager.InitProgress.HasPending}" />
                     <StackPanel Spacing="4" VerticalAlignment="Center">
@@ -251,7 +252,7 @@
             <TextBlock Classes="section-header" Margin="0" Text="{x:Static s:Resources.StatusSectionHeader}" />
             <Border Classes="card">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                    <ui:SymbolIcon Symbol="Wifi4" FontSize="24" VerticalAlignment="Center" />
+                    <ui:FASymbolIcon Symbol="Wifi4" FontSize="24" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                         <TextBlock Classes="title" Text="{x:Static s:Resources.OSCStatus_Text}" />
                         <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding ConnectionText}" />
@@ -270,7 +271,7 @@
             </Border>
             <Border Classes="card" DataContext="{Binding ParameterOutputService.Avatar}">
                 <Grid x:DataType="services:AvatarStatus" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                    <ui:SymbolIcon Symbol="Contact" FontSize="24" VerticalAlignment="Center" />
+                    <ui:FASymbolIcon Symbol="Contact" FontSize="24" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Classes="title" VerticalAlignment="Center"
                                IsVisible="{Binding !IsLoaded}" Text="{x:Static s:Resources.HomeAvatar_Waiting}" />
                     <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center" IsVisible="{Binding IsLoaded}">

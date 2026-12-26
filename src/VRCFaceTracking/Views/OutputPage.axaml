@@ -17,25 +17,25 @@
                     <WrapPanel ItemSpacing="6" LineSpacing="6">
                         <Button ToolTip.Tip="{x:Static s:Resources.CopyLogButtonTooltip}" Click="CopyToClipboard_Click">
                             <StackPanel Classes="icon-label">
-                                <ui:SymbolIcon Symbol="Copy" />
+                                <ui:FASymbolIcon Symbol="Copy" />
                                 <TextBlock Text="{x:Static s:Resources.OutputCopyButtonContent}" />
                             </StackPanel>
                         </Button>
                         <Button ToolTip.Tip="{x:Static s:Resources.SaveLogButtonTooltip}" Click="SaveToFile_Click">
                             <StackPanel Classes="icon-label">
-                                <ui:SymbolIcon Symbol="Save" />
+                                <ui:FASymbolIcon Symbol="Save" />
                                 <TextBlock Text="{x:Static s:Resources.OutputSaveButtonContent}" />
                             </StackPanel>
                         </Button>
                         <Button ToolTip.Tip="{x:Static s:Resources.OpenLogsFolderButtonTooltip}" Click="OpenLogsFolder_Click">
                             <StackPanel Classes="icon-label">
-                                <ui:SymbolIcon Symbol="OpenFolder" />
+                                <ui:FASymbolIcon Symbol="OpenFolder" />
                                 <TextBlock Text="{x:Static s:Resources.OutputOpenFolderButtonContent}" />
                             </StackPanel>
                         </Button>
                         <Button ToolTip.Tip="{x:Static s:Resources.OutputClearButtonTooltip}" Click="ClearLogs_Click">
                             <StackPanel Classes="icon-label">
-                                <ui:SymbolIcon Symbol="Delete" />
+                                <ui:FASymbolIcon Symbol="Delete" />
                                 <TextBlock Text="{x:Static s:Resources.OutputClearButtonContent}" />
                             </StackPanel>
                         </Button>

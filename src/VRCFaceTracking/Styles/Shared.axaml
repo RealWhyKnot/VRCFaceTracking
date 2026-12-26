@@ -81,7 +81,7 @@
         <Setter Property="Spacing" Value="6" />
     </Style>
 
-    <Style Selector="StackPanel.icon-label &gt; ui|SymbolIcon">
+    <Style Selector="StackPanel.icon-label &gt; ui|FASymbolIcon">
         <Setter Property="FontSize" Value="16" />
     </Style>
 
