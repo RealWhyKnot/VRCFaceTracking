@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
@@ -11,15 +10,33 @@ public sealed partial class ModuleInstaller
 {
     private readonly ILogger<ModuleInstaller> _logger;
     private readonly string _customLibsDirectory;
+    private readonly bool _allowInsecureLoopback;
+    private readonly long _maxDownloadBytes;
+    private readonly int _maxArchiveEntries;
+    private readonly long _maxTotalUncompressedBytes;
+    private readonly long _maxSingleFileBytes;
 
-    public ModuleInstaller(ILogger<ModuleInstaller> logger) : this(logger, Utils.CustomLibsDirectory)
+    public ModuleInstaller(ILogger<ModuleInstaller> logger)
+        : this(logger, Utils.CustomLibsDirectory, allowInsecureLoopback: false)
     {
     }
 
-    internal ModuleInstaller(ILogger<ModuleInstaller> logger, string customLibsDirectory)
+    internal ModuleInstaller(
+        ILogger<ModuleInstaller> logger,
+        string customLibsDirectory,
+        bool allowInsecureLoopback = false,
+        long maxDownloadBytes = ModulePackageTransfer.DefaultMaxDownloadBytes,
+        int maxArchiveEntries = ModulePackageTransfer.DefaultMaxArchiveEntries,
+        long maxTotalUncompressedBytes = ModulePackageTransfer.DefaultMaxTotalUncompressedBytes,
+        long maxSingleFileBytes = ModulePackageTransfer.DefaultMaxSingleFileBytes)
     {
         _logger = logger;
         _customLibsDirectory = customLibsDirectory;
+        _allowInsecureLoopback = allowInsecureLoopback;
+        _maxDownloadBytes = maxDownloadBytes;
+        _maxArchiveEntries = maxArchiveEntries;
+        _maxTotalUncompressedBytes = maxTotalUncompressedBytes;
+        _maxSingleFileBytes = maxSingleFileBytes;
 
         if (!Directory.Exists(_customLibsDirectory))
         {
@@ -55,18 +72,23 @@ public sealed partial class ModuleInstaller
         Directory.Delete(source, recursive: true);
     }
 
-    private static async Task DownloadModuleToFileAsync(TrackingModuleMetadata moduleMetadata, string filePath, CancellationToken cancellationToken)
-    {
-        using HttpClient client = HappyEyeballsHttp.CreateHttpClient();
+    private Task DownloadModuleToFileAsync(TrackingModuleMetadata moduleMetadata, string filePath, CancellationToken cancellationToken) =>
+        ModulePackageTransfer.DownloadToFileAsync(
+            moduleMetadata.DownloadUrl,
+            moduleMetadata.FileHash,
+            filePath,
+            _allowInsecureLoopback,
+            _maxDownloadBytes,
+            cancellationToken);
 
-        using HttpResponseMessage response = await client.GetAsync(moduleMetadata.DownloadUrl, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-
-        string tempPath = filePath + ".tmp";
-        await File.WriteAllBytesAsync(tempPath, content, cancellationToken).ConfigureAwait(false);
-        File.Move(tempPath, filePath, overwrite: true);
-    }
+    private Task ExtractArchiveSafelyAsync(string zipPath, string destinationDir, CancellationToken cancellationToken) =>
+        ModulePackageTransfer.ExtractArchiveSafelyAsync(
+            zipPath,
+            destinationDir,
+            _maxArchiveEntries,
+            _maxTotalUncompressedBytes,
+            _maxSingleFileBytes,
+            cancellationToken);
 
     [SupportedOSPlatform("windows")]
     private bool RemoveZoneIdentifier(string path)
@@ -130,7 +152,7 @@ public sealed partial class ModuleInstaller
             Directory.Delete(tempDirectory, recursive: true);
         }
         Directory.CreateDirectory(tempDirectory);
-        await ZipFile.ExtractToDirectoryAsync(newZipPath, tempDirectory, cancellationToken).ConfigureAwait(false);
+        await ExtractArchiveSafelyAsync(newZipPath, tempDirectory, cancellationToken).ConfigureAwait(false);
         File.Delete(newZipPath);
 
         string moduleJsonPath = Path.Combine(tempDirectory, "module.json");
@@ -319,7 +341,7 @@ public sealed partial class ModuleInstaller
         LogExtractingZip(_logger, tempDirectory);
         try
         {
-            await ZipFile.ExtractToDirectoryAsync(tempZipPath, tempDirectory, cancellationToken).ConfigureAwait(false);
+            await ExtractArchiveSafelyAsync(tempZipPath, tempDirectory, cancellationToken).ConfigureAwait(false);
             File.Delete(tempZipPath);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)

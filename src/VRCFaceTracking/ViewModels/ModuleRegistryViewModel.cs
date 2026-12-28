@@ -42,7 +42,7 @@ internal sealed partial class ModuleRegistryViewModel : ObservableRecipient
     public bool IsLegacyModule => Selected is { AssemblyLoadPath.Length: > 0 } module && module.ModuleId == Guid.Empty;
     public bool ShowModulePage => Selected?.ModulePageUrl is { IsAbsoluteUri: true, Scheme: "https" or "http" };
     public bool CanInstall => Selected is { InstallationState: InstallState.NotInstalled or InstallState.Outdated }
-        && Selected.DownloadUrl is { IsAbsoluteUri: true, Scheme: "https" or "http" } && Selected.ModuleId != Guid.Empty;
+        && Selected.DownloadUrl is { IsAbsoluteUri: true, Scheme: "https" } && Selected.ModuleId != Guid.Empty;
     public bool CanUninstall => Selected is { InstallationState: InstallState.Installed or InstallState.Outdated } && Selected.ModuleId != Guid.Empty;
 
     public string InstallButtonText => Operation == ModuleOperation.Install ? Resources.ModuleActionInstalling
