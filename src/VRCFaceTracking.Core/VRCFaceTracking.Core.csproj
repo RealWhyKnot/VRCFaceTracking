@@ -17,6 +17,8 @@
     <ProjectReference Include="..\..\vendor\VRCFaceTracking.SDK\VRCFaceTracking.SDK.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="VRCFaceTracking" />
+    <InternalsVisibleTo Include="VRCFaceTracking.ModuleProcess" />
     <InternalsVisibleTo Include="VRCFaceTracking.Core.Tests" />
     <InternalsVisibleTo Include="VRCFaceTracking.Perf.Tests" />
     <InternalsVisibleTo Include="VRCFaceTracking.Tests" />

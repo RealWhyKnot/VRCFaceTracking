@@ -17,6 +17,7 @@ internal sealed partial class ModuleDataService : IModuleDataService
     private readonly IIdentityService _identityService;
     private readonly ILogger<ModuleDataService> _logger;
     private readonly HttpClient _httpClient;
+    private readonly string? _customLibsDirectoryOverride;
 
     private const string BaseUrl = "https://registry.vrcft.io/";
 
@@ -26,12 +27,15 @@ internal sealed partial class ModuleDataService : IModuleDataService
         _httpClient.BaseAddress = new Uri(BaseUrl);
     }
 
-    internal ModuleDataService(IIdentityService identityService, ILogger<ModuleDataService> logger, HttpClient httpClient)
+    internal ModuleDataService(IIdentityService identityService, ILogger<ModuleDataService> logger, HttpClient httpClient, string? customLibsDirectory = null)
     {
         _identityService = identityService;
         _logger = logger;
         _httpClient = httpClient;
+        _customLibsDirectoryOverride = customLibsDirectory;
     }
+
+    private string GetCustomLibsDirectory() => _customLibsDirectoryOverride ?? Utils.CustomLibsDirectory;
 
     private async Task<List<InstallableTrackingModule>> FetchAllModulesAsync(CancellationToken cancellationToken)
     {
@@ -184,15 +188,21 @@ internal sealed partial class ModuleDataService : IModuleDataService
 
     public IEnumerable<InstallableTrackingModule> GetInstalledModules()
     {
-        if (!Directory.Exists(Utils.CustomLibsDirectory))
+        string libsDirectory = GetCustomLibsDirectory();
+        if (!Directory.Exists(libsDirectory))
         {
-            Directory.CreateDirectory(Utils.CustomLibsDirectory);
+            Directory.CreateDirectory(libsDirectory);
         }
 
         var installedModules = new List<InstallableTrackingModule>();
-        string[] moduleFolders = Directory.GetDirectories(Utils.CustomLibsDirectory);
+        string[] moduleFolders = Directory.GetDirectories(libsDirectory);
         foreach (string moduleFolder in moduleFolders)
         {
+            if (Path.GetFileName(moduleFolder).StartsWith('.'))
+            {
+                continue;
+            }
+
             string moduleJsonPath = Path.Combine(moduleFolder, "module.json");
             if (!File.Exists(moduleJsonPath))
             {
@@ -203,13 +213,14 @@ internal sealed partial class ModuleDataService : IModuleDataService
             {
                 string moduleJson = File.ReadAllText(moduleJsonPath);
                 InstallableTrackingModule? module = JsonConvert.DeserializeObject<InstallableTrackingModule>(moduleJson);
-                if (module?.DllFileName is not { Length: > 0 } dllFileName)
+                if (module == null || !ModuleInstaller.TryResolveContainedDllPath(moduleFolder, module.DllFileName, out string safeDll, out string fullDllPath))
                 {
                     LogModuleJsonNamesNoDll(_logger, moduleFolder);
                     continue;
                 }
 
-                module.AssemblyLoadPath = Path.Combine(moduleFolder, dllFileName);
+                module.DllFileName = safeDll;
+                module.AssemblyLoadPath = fullDllPath;
                 installedModules.Add(module);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)

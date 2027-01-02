@@ -113,6 +113,60 @@ public sealed partial class ModuleInstaller
         return false;
     }
 
+    internal static bool TryValidateDllFileName(string? rawName, out string safeName)
+    {
+        safeName = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return false;
+        }
+
+        if (!string.Equals(rawName.Trim(), rawName, StringComparison.Ordinal)
+            || Path.IsPathRooted(rawName)
+            || rawName.Contains('/', StringComparison.Ordinal)
+            || rawName.Contains('\\', StringComparison.Ordinal)
+            || rawName.Contains(':', StringComparison.Ordinal)
+            || rawName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || string.Equals(rawName, ".", StringComparison.Ordinal)
+            || string.Equals(rawName, "..", StringComparison.Ordinal)
+            || !string.Equals(Path.GetFileName(rawName), rawName, StringComparison.Ordinal)
+            || !rawName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+            || rawName.Length <= 4)
+        {
+            return false;
+        }
+
+        safeName = rawName;
+        return true;
+    }
+
+    internal static bool TryResolveContainedDllPath(string moduleDirectory, string? rawDllFileName, out string safeFileName, out string fullDllPath)
+    {
+        fullDllPath = string.Empty;
+        if (!TryValidateDllFileName(rawDllFileName, out safeFileName))
+        {
+            return false;
+        }
+
+        string root = Path.GetFullPath(moduleDirectory);
+        string prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+        string candidate = Path.GetFullPath(Path.Combine(root, safeFileName));
+        if (!candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            safeFileName = string.Empty;
+            return false;
+        }
+
+        fullDllPath = candidate;
+        return true;
+    }
+
+    private static bool IsDirectDllDownload(Uri? downloadUrl) =>
+        downloadUrl is { IsAbsoluteUri: true }
+        && string.Equals(Path.GetExtension(downloadUrl.AbsolutePath), ".dll", StringComparison.OrdinalIgnoreCase);
+
     private string? TryFindModuleDll(string moduleDirectory, TrackingModuleMetadata moduleMetadata)
     {
         string[] dllFiles = Directory.GetFiles(moduleDirectory, "*.dll");
@@ -124,73 +178,146 @@ public sealed partial class ModuleInstaller
 
         if (dllFiles.Length == 1)
         {
-            return Path.GetFileName(dllFiles[0]);
+            string singleName = Path.GetFileName(dllFiles[0]);
+            return TryValidateDllFileName(singleName, out string validSingle) ? validSingle : null;
         }
 
-        string targetFileName = Path.GetFileNameWithoutExtension(moduleMetadata.DownloadUrl?.OriginalString) ?? string.Empty;
-        var dllFile = dllFiles.Select(x => new { FileName = Path.GetFileNameWithoutExtension(x), Distance = LevenshteinDistance.Calculate(targetFileName, Path.GetFileNameWithoutExtension(x)) }).MinBy(x => x.Distance);
+        string targetFileName = moduleMetadata.DownloadUrl is { IsAbsoluteUri: true } downloadUri
+            ? Path.GetFileNameWithoutExtension(downloadUri.AbsolutePath)
+            : string.Empty;
+        var dllFile = dllFiles
+            .Select(path =>
+            {
+                string fileName = Path.GetFileName(path);
+                string stem = Path.GetFileNameWithoutExtension(fileName);
+                return new { FileName = fileName, Distance = LevenshteinDistance.Calculate(targetFileName, stem) };
+            })
+            .MinBy(item => item.Distance);
 
-        if (dllFile == null)
+        if (dllFile == null || !TryValidateDllFileName(dllFile.FileName, out string safeName))
         {
             LogModuleNoDllFileName(_logger, moduleMetadata.ModuleId);
             return null;
         }
 
-        LogModuleDidnSpecifyTargetDll(_logger, moduleMetadata.ModuleId, dllFile.FileName, dllFile.Distance);
-        return Path.GetFileName(dllFile.FileName);
+        LogModuleDidnSpecifyTargetDll(_logger, moduleMetadata.ModuleId, safeName, dllFile.Distance);
+        return safeName;
     }
 
     public async Task<string?> InstallLocalModuleAsync(string zipPath, CancellationToken cancellationToken)
     {
         string fileName = Path.GetFileName(zipPath);
-        string newZipPath = Path.Combine(_customLibsDirectory, fileName);
-        File.Copy(zipPath, newZipPath, overwrite: true);
+        string stagingDirectory = Path.Combine(_customLibsDirectory, ".staging-" + Path.GetRandomFileName());
+        string stagedModuleDirectory = Path.Combine(stagingDirectory, "module");
+        string previousDirectory = Path.Combine(stagingDirectory, "previous");
+        string? moduleDirectory = null;
+        string? safeDllName;
 
-        string tempDirectory = Path.Combine(Path.GetTempPath(), Path.GetFileNameWithoutExtension(zipPath));
-        if (Directory.Exists(tempDirectory))
+        try
         {
-            Directory.Delete(tempDirectory, recursive: true);
-        }
-        Directory.CreateDirectory(tempDirectory);
-        await ExtractArchiveSafelyAsync(newZipPath, tempDirectory, cancellationToken).ConfigureAwait(false);
-        File.Delete(newZipPath);
+            (TrackingModuleMetadata? moduleMetadata, string? validDll) = await StageLocalModuleAsync(zipPath, fileName, stagedModuleDirectory, cancellationToken).ConfigureAwait(false);
+            if (moduleMetadata == null || validDll == null)
+            {
+                return null;
+            }
 
-        string moduleJsonPath = Path.Combine(tempDirectory, "module.json");
+            safeDllName = validDll;
+            moduleDirectory = Path.Combine(_customLibsDirectory, moduleMetadata.ModuleId.ToString());
+            if (!ReplaceModuleDirectory(moduleMetadata, stagedModuleDirectory, moduleDirectory, previousDirectory))
+            {
+                return null;
+            }
+        }
+        finally
+        {
+            if (!Directory.Exists(previousDirectory) || (moduleDirectory != null && Directory.Exists(moduleDirectory)))
+            {
+                DeleteDirectory(stagingDirectory);
+            }
+        }
+
+        return Path.Combine(moduleDirectory, safeDllName);
+    }
+
+    private async Task<(TrackingModuleMetadata? Metadata, string? DllFileName)> StageLocalModuleAsync(
+        string zipPath,
+        string fileName,
+        string stagedModuleDirectory,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            Directory.CreateDirectory(stagedModuleDirectory);
+            await ExtractArchiveSafelyAsync(zipPath, stagedModuleDirectory, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            LogFailedExtractModule(_logger, e, fileName, e.Message);
+            return (null, null);
+        }
+
+        string moduleJsonPath = Path.Combine(stagedModuleDirectory, "module.json");
+        TrackingModuleMetadata? moduleMetadata = await ReadLocalModuleMetadataAsync(moduleJsonPath, fileName, cancellationToken).ConfigureAwait(false);
+        if (moduleMetadata == null)
+        {
+            return (null, null);
+        }
+
+        moduleMetadata.IsLocal = true;
+        UnblockStagedDlls(stagedModuleDirectory);
+
+        string? candidateDll = string.IsNullOrEmpty(moduleMetadata.DllFileName)
+            ? TryFindModuleDll(stagedModuleDirectory, moduleMetadata)
+            : moduleMetadata.DllFileName;
+        if (!TryResolveContainedDllPath(stagedModuleDirectory, candidateDll, out string validDll, out string stagedDllPath)
+            || !File.Exists(stagedDllPath))
+        {
+            LogModuleInvalidDllFileName(_logger, moduleMetadata.ModuleId, candidateDll ?? string.Empty);
+            return (null, null);
+        }
+
+        moduleMetadata.DllFileName = validDll;
+        await File.WriteAllTextAsync(moduleJsonPath, JsonConvert.SerializeObject(moduleMetadata, Formatting.Indented), cancellationToken).ConfigureAwait(false);
+        return (moduleMetadata, validDll);
+    }
+
+    private async Task<TrackingModuleMetadata?> ReadLocalModuleMetadataAsync(string moduleJsonPath, string fileName, CancellationToken cancellationToken)
+    {
         if (!File.Exists(moduleJsonPath))
         {
             LogModuleDoesNotContainModule(_logger, fileName);
-            Directory.Delete(tempDirectory, recursive: true);
             return null;
         }
 
-        string moduleJson = await File.ReadAllTextAsync(moduleJsonPath, cancellationToken).ConfigureAwait(false);
-        TrackingModuleMetadata? moduleMetadata = await JsonText.ToObjectAsync<TrackingModuleMetadata>(moduleJson, cancellationToken).ConfigureAwait(false);
-        if (moduleMetadata == null)
+        try
+        {
+            string moduleJson = await File.ReadAllTextAsync(moduleJsonPath, cancellationToken).ConfigureAwait(false);
+            TrackingModuleMetadata? metadata = await JsonText.ToObjectAsync<TrackingModuleMetadata>(moduleJson, cancellationToken).ConfigureAwait(false);
+            if (metadata == null)
+            {
+                LogModuleContainsInvalidModuleJson(_logger, fileName);
+            }
+
+            return metadata;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
             LogModuleContainsInvalidModuleJson(_logger, fileName);
-            Directory.Delete(tempDirectory, recursive: true);
             return null;
         }
-        moduleMetadata.IsLocal = true;
+    }
 
-        string moduleDirectory = Path.Combine(_customLibsDirectory, moduleMetadata.ModuleId.ToString());
-        if (Directory.Exists(moduleDirectory))
+    private void UnblockStagedDlls(string stagedModuleDirectory)
+    {
+        if (!OperatingSystem.IsWindows())
         {
-            Directory.Delete(moduleDirectory, recursive: true);
+            return;
         }
 
-        MoveDirectory(tempDirectory, moduleDirectory);
-
-        moduleMetadata.DllFileName ??= TryFindModuleDll(moduleDirectory, moduleMetadata);
-        if (moduleMetadata.DllFileName == null)
+        foreach (string dll in Directory.GetFiles(stagedModuleDirectory, "*.dll", SearchOption.AllDirectories))
         {
-            LogModuleNoDllFileName(_logger, moduleMetadata.ModuleId);
-            return null;
+            RemoveZoneIdentifier(dll);
         }
-
-        await File.WriteAllTextAsync(Path.Combine(moduleDirectory, "module.json"), JsonConvert.SerializeObject(moduleMetadata, Formatting.Indented), cancellationToken).ConfigureAwait(false);
-
-        return Path.Combine(moduleDirectory, moduleMetadata.DllFileName);
     }
 
     public async Task<string?> InstallRemoteModuleAsync(TrackingModuleMetadata moduleMetadata, CancellationToken cancellationToken)
@@ -213,7 +340,7 @@ public sealed partial class ModuleInstaller
                 return null;
             }
 
-            dllFileName = string.Equals(Path.GetExtension(moduleMetadata.DownloadUrl?.OriginalString), ".dll", StringComparison.Ordinal)
+            dllFileName = IsDirectDllDownload(moduleMetadata.DownloadUrl)
                 ? await StageDllAsync(moduleMetadata, stagedModuleDirectory, cancellationToken).ConfigureAwait(false)
                 : await StageArchiveAsync(moduleMetadata, stagedModuleDirectory, cancellationToken).ConfigureAwait(false);
             if (dllFileName == null)
@@ -244,12 +371,19 @@ public sealed partial class ModuleInstaller
 
     private async Task<string?> StageDllAsync(TrackingModuleMetadata moduleMetadata, string stagedModuleDirectory, CancellationToken cancellationToken)
     {
-        string dllFileName = string.IsNullOrEmpty(moduleMetadata.DllFileName)
-            ? Path.GetFileName(moduleMetadata.DownloadUrl?.OriginalString) ?? string.Empty
+        string? rawDllName = string.IsNullOrEmpty(moduleMetadata.DllFileName)
+            ? moduleMetadata.DownloadUrl is { IsAbsoluteUri: true } downloadUri
+                ? Path.GetFileName(Uri.UnescapeDataString(downloadUri.AbsolutePath))
+                : null
             : moduleMetadata.DllFileName;
-        moduleMetadata.DllFileName = dllFileName;
 
-        string dllPath = Path.Combine(stagedModuleDirectory, dllFileName);
+        if (!TryResolveContainedDllPath(stagedModuleDirectory, rawDllName, out string dllFileName, out string dllPath))
+        {
+            LogModuleInvalidDllFileName(_logger, moduleMetadata.ModuleId, rawDllName ?? string.Empty);
+            return null;
+        }
+
+        moduleMetadata.DllFileName = dllFileName;
 
         try
         {
@@ -300,13 +434,18 @@ public sealed partial class ModuleInstaller
             }
         }
 
-        moduleMetadata.DllFileName ??= TryFindModuleDll(stagedModuleDirectory, moduleMetadata);
-        if (moduleMetadata.DllFileName == null)
+        string? candidateDll = string.IsNullOrEmpty(moduleMetadata.DllFileName)
+            ? TryFindModuleDll(stagedModuleDirectory, moduleMetadata)
+            : moduleMetadata.DllFileName;
+        if (!TryResolveContainedDllPath(stagedModuleDirectory, candidateDll, out string validDll, out string stagedDllPath)
+            || !File.Exists(stagedDllPath))
         {
-            LogModuleNoDllFileName(_logger, moduleMetadata.ModuleId);
+            LogModuleInvalidDllFileName(_logger, moduleMetadata.ModuleId, candidateDll ?? string.Empty);
+            return null;
         }
 
-        return moduleMetadata.DllFileName;
+        moduleMetadata.DllFileName = validDll;
+        return validDll;
     }
 
     private async Task<bool> TryDownloadArchiveAsync(TrackingModuleMetadata moduleMetadata, string tempDirectory, CancellationToken cancellationToken)
@@ -435,79 +574,4 @@ public sealed partial class ModuleInstaller
             LogModuleCouldNotFoundWhere(_logger, moduleMetadata.ModuleId, moduleDirectory);
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Module {Module} has no .dll file name specified and no .dll files were found in the extracted zip")]
-    private static partial void LogModuleNoDllFileName(ILogger logger, Guid module);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Module {Module} didn't specify a target dll, and contained multiple. Using {Dll} as its distance of {Distance} was closest to the module name")]
-    private static partial void LogModuleDidnSpecifyTargetDll(ILogger logger, Guid module, string dll, int distance);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Module {Module} does not contain a module.json file")]
-    private static partial void LogModuleDoesNotContainModule(ILogger logger, string module);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Module {Module} contains an invalid module.json file")]
-    private static partial void LogModuleContainsInvalidModuleJson(ILogger logger, string module);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to provision staging dir for {Module}")]
-    private static partial void LogFailedProvisionStagingDir(ILogger logger, Exception exception, string module);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Provisioning temp download dir for {ModuleName}")]
-    private static partial void LogProvisioningTempDownloadDir(ILogger logger, string moduleName);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Downloading {ModuleName} to temp dir {TempDirectory}")]
-    private static partial void LogDownloadingTempDir(ILogger logger, string moduleName, string tempDirectory);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Extracting zip to {TempDirectory}")]
-    private static partial void LogExtractingZip(ILogger logger, string tempDirectory);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Moving extracted files for {ModuleName} from {TempDirectory} to {StagedModuleDirectory}")]
-    private static partial void LogMovingExtractedFiles(ILogger logger, string moduleName, string tempDirectory, string stagedModuleDirectory);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Downloaded module {Module} to {DllPath}")]
-    private static partial void LogDownloadedModule(ILogger logger, Guid module, string dllPath);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Installed module {Module} to {ModuleDirectory}")]
-    private static partial void LogInstalledModule(ILogger logger, Guid module, string moduleDirectory);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not move the installed copy of {Module} aside, so it was left in place")]
-    private static partial void LogCouldNotMoveInstalledCopy(ILogger logger, Exception exception, Guid module);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not move the new copy of {Module} into {ModuleDirectory}; restoring the installed copy")]
-    private static partial void LogCouldNotMoveNewCopy(ILogger logger, Exception exception, Guid module, string moduleDirectory);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not restore {Module}; the installed copy is in {PreviousDirectory}")]
-    private static partial void LogCouldNotRestoreInstalledCopy(ILogger logger, Exception exception, Guid module, string previousDirectory);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete {Directory}")]
-    private static partial void LogCouldNotDelete(ILogger logger, Exception exception, string directory);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Uninstalling module {Module}")]
-    private static partial void LogUninstallingModule(ILogger logger, Guid module);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Uninstalled module {Module} from {ModuleDirectory}")]
-    private static partial void LogUninstalledModule(ILogger logger, Guid module, string moduleDirectory);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to uninstall module {Module} from {ModuleDirectory}")]
-    private static partial void LogFailedUninstallModule(ILogger logger, Exception exception, Guid module, string moduleDirectory);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Module {Module} could not be found where it was expected in {ModuleDirectory}")]
-    private static partial void LogModuleCouldNotFoundWhere(ILogger logger, Guid module, string moduleDirectory);
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Removing the downloaded file identifier from {Path}")]
-    private static partial void LogRemovingDownloadedFileIdentifier(ILogger logger, string path);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Couldn't remove the 'file downloaded' mark from the {Path} module! Please unblock the file manually")]
-    private static partial void LogCouldNotRemoveDownloadedMark(ILogger logger, string path);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to provision download dir for {Module}. {ErrorMessage}")]
-    private static partial void LogFailedProvisionDownloadDir(ILogger logger, Exception exception, string module, string errorMessage);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to download module data for {Module}. {ErrorMessage}")]
-    private static partial void LogFailedDownloadModuleData(ILogger logger, Exception exception, string module, string errorMessage);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to extract {Module}. {ErrorMessage}")]
-    private static partial void LogFailedExtractModule(ILogger logger, Exception exception, string module, string errorMessage);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to move files for {Module}. {ErrorMessage}")]
-    private static partial void LogFailedMoveModuleFiles(ILogger logger, Exception exception, string module, string errorMessage);
 }
