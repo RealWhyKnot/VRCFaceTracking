@@ -32,6 +32,11 @@ public sealed partial class VrcftSandboxServer : UdpFullDuplex
 
     protected override void OnBytesReceived(ReadOnlySpan<byte> data, int remotePort)
     {
+        if (remotePort <= 0 || remotePort == Port)
+        {
+            return;
+        }
+
         if (!VrcftPacketDecoder.TryReadPacketType(data, out IpcPacket.PacketType packetType))
         {
             return;
@@ -82,16 +87,6 @@ public sealed partial class VrcftSandboxServer : UdpFullDuplex
             return;
         }
 
-        if (packet.GetPacketType() == IpcPacket.PacketType.Handshake)
-        {
-            var handshakePacket = (HandshakePacket)packet;
-            if (handshakePacket.IsValid)
-            {
-                LogReceivedHandshakePortSendingAck(_logger, remotePort);
-                SendData(in packet, in remotePort);
-            }
-        }
-
         OnPacketReceived? callback = OnPacketReceived;
         if (callback != null && packet.GetPacketType() != IpcPacket.PacketType.SplitPacketChunk)
         {
@@ -110,7 +105,4 @@ public sealed partial class VrcftSandboxServer : UdpFullDuplex
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Sandbox socket receive failed ({Error})")]
     private static partial void LogSandboxReceiveFailed(ILogger logger, SocketError error);
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Received handshake from port {EndpointPort}. Sending ACK...")]
-    private static partial void LogReceivedHandshakePortSendingAck(ILogger logger, int endpointPort);
 }

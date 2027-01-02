@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Sandboxing;
 using VRCFaceTracking.Core.Sandboxing.Ipc;
@@ -14,6 +16,7 @@ public sealed partial class UnifiedLibManager
 
     private void StartModuleProcesses(string[] dlls)
     {
+        int generation = Volatile.Read(ref _initGeneration);
         foreach (string dll in dlls)
         {
             InitProgress.Add(dll, Path.GetFileNameWithoutExtension(dll));
@@ -21,61 +24,117 @@ public sealed partial class UnifiedLibManager
 
         for (int i = 0; i < dlls.Length; i++)
         {
-            if (!StartModuleProcess(dlls[i], new ModuleMetadataInternal(), i))
+            if (!StartModuleProcess(dlls[i], new ModuleMetadataInternal(), i, generation))
             {
                 InitProgress.Resolve(dlls[i]);
             }
         }
     }
 
-    private bool StartModuleProcess(string dll, ModuleMetadataInternal metadata, int spawnOrder)
+    private ProcessStartInfo CreateModuleStartInfo(int serverPort, string dll, byte[] authToken)
     {
+        var startInfo = new ProcessStartInfo(SandboxProcessPath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+        };
+        startInfo.ArgumentList.Add("--port");
+        startInfo.ArgumentList.Add(serverPort.ToString(CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add("--module-path");
+        startInfo.ArgumentList.Add(dll);
+        startInfo.ArgumentList.Add("--parent-pid");
+        startInfo.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        if (_logGate.Verbose)
+        {
+            startInfo.ArgumentList.Add("--verbose");
+        }
+
+        startInfo.Environment[SandboxTokenEnvironmentVariable] = Convert.ToHexString(authToken);
+        return startInfo;
+    }
+
+    private bool StartModuleProcess(string dll, ModuleMetadataInternal metadata, int spawnOrder, int expectedGeneration)
+    {
+        Process? sandboxProcess = null;
         try
         {
+            if (IsTearingDown || expectedGeneration != Volatile.Read(ref _initGeneration))
+            {
+                return false;
+            }
+
             metadata.ModulePath = dll;
             metadata.AllowedCapabilities = StoredCapabilityOverride(dll);
             VrcftSandboxServer server = SandboxServer ?? throw new InvalidOperationException("The sandbox server is not running");
-            string verboseFlag = _logGate.Verbose ? " --verbose" : string.Empty;
-            Process sandboxProcess = Process.Start(new ProcessStartInfo(
-                SandboxProcessPath, $"--port {server.Port} --module-path \"{dll}\" --parent-pid {Environment.ProcessId}{verboseFlag}"
-            )
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-            })!;
+            byte[] authToken = RandomNumberGenerator.GetBytes(HandshakePacket.TokenLength);
+            ProcessStartInfo startInfo = CreateModuleStartInfo(server.Port, dll, authToken);
+            ModuleRuntimeInfo? runtimeInfo = null;
 
-            int pid = sandboxProcess.Id;
-
-            var runtimeInfo = new ModuleRuntimeInfo()
-            {
-                SandboxProcessPID = pid,
-                SandboxProcessPort = -1,
-                SandboxModulePath = dll,
-                IsActive = true,
-                Process = sandboxProcess,
-                ModuleClassName = Path.GetFileNameWithoutExtension(dll),
-                ModuleInformation = metadata,
-                SpawnOrder = spawnOrder,
-            };
             lock (_modulesLock)
             {
-                LogStartedModuleProcess(_logger, pid, dll);
+                if (IsTearingDown || expectedGeneration != Volatile.Read(ref _initGeneration))
+                {
+                    return false;
+                }
+
+                sandboxProcess = Process.Start(startInfo)!;
+                runtimeInfo = CreateRuntimeInfo(sandboxProcess, dll, authToken, metadata, spawnOrder);
+                LogStartedModuleProcess(_logger, sandboxProcess.Id, dll);
                 _availableSandboxModules.Add(runtimeInfo);
             }
+
             runtimeInfo.Watcher = new ModuleProcessWatcher(sandboxProcess, runtimeInfo.ModuleClassName, _moduleLogger, code => OnModuleProcessExited(runtimeInfo, code));
             return true;
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
         {
+            DisposeOrphanProcess(sandboxProcess);
             LogFailedStartSandboxProcessSkipping(_logger, e.Message, dll);
             return false;
         }
     }
 
+    private static ModuleRuntimeInfo CreateRuntimeInfo(Process process, string dll, byte[] authToken, ModuleMetadataInternal metadata, int spawnOrder) => new()
+    {
+        SandboxProcessPID = process.Id,
+        SandboxProcessPort = -1,
+        AuthToken = authToken,
+        SandboxModulePath = dll,
+        IsActive = true,
+        Process = process,
+        ModuleClassName = Path.GetFileNameWithoutExtension(dll),
+        ModuleInformation = metadata,
+        SpawnOrder = spawnOrder,
+    };
+
+    private static void DisposeOrphanProcess(Process? process)
+    {
+        if (process == null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or Win32Exception or NotSupportedException)
+        {
+            _ = e;
+        }
+        finally
+        {
+            process.Dispose();
+        }
+    }
+
     private void OnModuleProcessExited(ModuleRuntimeInfo module, int exitCode)
     {
-        module.UpdateCancellationToken?.Cancel();
+        module.CancelUpdateToken();
         module.IsActive = false;
 
         string description = ModuleProcessExitCodes.Describe(exitCode);
@@ -176,7 +235,7 @@ public sealed partial class UnifiedLibManager
             return;
         }
 
-        if (StartModuleProcess(module.SandboxModulePath, info, module.SpawnOrder))
+        if (StartModuleProcess(module.SandboxModulePath, info, module.SpawnOrder, generation))
         {
             LogRestartedModuleProcess(_logger, module.ModuleClassName);
         }
@@ -210,6 +269,10 @@ public sealed partial class UnifiedLibManager
         info.Crashed = false;
         info.CrashDescription = string.Empty;
 
+        deadModule.CancelUpdateToken();
+
+        deadModule.UpdateThread?.Join(500);
+        DisposeUpdateCts(deadModule);
         deadModule.Process?.Dispose();
 
         if (deadModule.StatusChangedHandler != null)
@@ -218,7 +281,7 @@ public sealed partial class UnifiedLibManager
             deadModule.StatusChangedHandler = null;
         }
 
-        if (StartModuleProcess(deadModule.SandboxModulePath, info, deadModule.SpawnOrder))
+        if (StartModuleProcess(deadModule.SandboxModulePath, info, deadModule.SpawnOrder, generation))
         {
             LogRestartedModuleProcess(_logger, deadModule.ModuleClassName);
         }

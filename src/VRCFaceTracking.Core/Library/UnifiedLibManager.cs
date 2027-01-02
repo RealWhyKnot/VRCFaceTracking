@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Contracts.Services;
 using VRCFaceTracking.Core.Logging;
@@ -65,6 +66,7 @@ public sealed partial class UnifiedLibManager : ILibManager
 
     private const string CapabilityOverridesSettingKey = "ModuleCapabilityOverrides";
     private const int MaxModuleLogLength = 16384;
+    internal const string SandboxTokenEnvironmentVariable = "VRCFT_SANDBOX_TOKEN";
     private readonly Lock _overridesLock = new();
     private Dictionary<string, TrackingCapability> _capabilityOverrides = [];
 
@@ -223,7 +225,7 @@ public sealed partial class UnifiedLibManager : ILibManager
             }
         }
 
-        if (target == null || target.SandboxProcessPort <= 0 || (target.Process?.HasExited ?? true) || SandboxServer == null)
+        if (target == null || target.SandboxProcessPort <= 0 || SafeHasExited(target.Process) || SandboxServer == null)
         {
             return false;
         }
@@ -244,10 +246,27 @@ public sealed partial class UnifiedLibManager : ILibManager
 
         foreach (ModuleRuntimeInfo module in modules)
         {
-            if (module.SandboxProcessPort > 0 && !(module.Process?.HasExited ?? true))
+            if (module.SandboxProcessPort > 0 && !SafeHasExited(module.Process))
             {
                 SandboxServer?.SendData(packet, module.SandboxProcessPort);
             }
+        }
+    }
+
+    internal static bool SafeHasExited(Process? process)
+    {
+        if (process == null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return process.HasExited;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+        {
+            return true;
         }
     }
 

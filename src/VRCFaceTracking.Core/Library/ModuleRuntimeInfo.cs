@@ -5,13 +5,64 @@ namespace VRCFaceTracking.Core.Library;
 
 public sealed class ModuleRuntimeInfo
 {
-    public CancellationTokenSource? UpdateCancellationToken { get; set; }
+    private readonly Lock _updateCtsLock = new();
+    private CancellationTokenSource? _updateCancellationToken;
+
+    public CancellationTokenSource? UpdateCancellationToken
+    {
+        get
+        {
+            lock (_updateCtsLock)
+            {
+                return _updateCancellationToken;
+            }
+        }
+        set
+        {
+            lock (_updateCtsLock)
+            {
+                _updateCancellationToken = value;
+            }
+        }
+    }
+
     public Thread? UpdateThread { get; set; }
+
+    public void CancelUpdateToken()
+    {
+        lock (_updateCtsLock)
+        {
+            _updateCancellationToken?.Cancel();
+        }
+    }
+
+    public void DisposeUpdateTokenIfThreadStopped()
+    {
+        CancellationTokenSource? toDispose = null;
+        lock (_updateCtsLock)
+        {
+            CancellationTokenSource? cts = _updateCancellationToken;
+            if (cts == null)
+            {
+                return;
+            }
+
+            _updateCancellationToken = null;
+            if (!(UpdateThread?.IsAlive ?? false))
+            {
+                toDispose = cts;
+            }
+        }
+
+        toDispose?.Dispose();
+    }
 
     public Guid Id { get; } = Guid.NewGuid();
     public bool IsActive { get; set; }
     public int SandboxProcessPort { get; set; }
     public int SandboxProcessPID { get; set; }
+    public ReadOnlyMemory<byte> AuthToken { get; set; }
+    public bool HandshakeCompleted { get; set; }
     public required string SandboxModulePath { get; set; }
     public required Process Process { get; set; }
     public ModuleProcessWatcher? Watcher { get; set; }

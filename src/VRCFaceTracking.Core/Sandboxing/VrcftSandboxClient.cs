@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Sandboxing.Ipc;
 
@@ -14,7 +15,10 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
     private readonly SocketAddress _serverAddress;
     private readonly ILogger<VrcftSandboxClient> _logger;
     private readonly EventUpdatePacket _reusableEventUpdate = new();
+    private byte[] _authToken = new byte[HandshakePacket.TokenLength];
+    private string _modulePath = string.Empty;
 
+    public bool IsHandshakeComplete => IsConnected;
     public OnPacketReceivedCallback? OnPacketReceivedCallback { get; set; }
     public VrcftSandboxClient(int portNumber,
         ILoggerFactory factory
@@ -28,13 +32,35 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
         LogStartingSandboxProcessPort(_logger, Port);
     }
 
-    public void Connect(in string modulePath)
+    public void Connect(in string modulePath) => Connect(modulePath, new byte[HandshakePacket.TokenLength]);
+
+    public void Connect(in string modulePath, byte[] authToken)
     {
+        _modulePath = modulePath;
+        _authToken = authToken is { Length: HandshakePacket.TokenLength }
+            ? [.. authToken]
+            : new byte[HandshakePacket.TokenLength];
         var handshakePkt = new HandshakePacket
         {
-            ModulePath = modulePath,
+            ModulePath = _modulePath,
+            AuthToken = _authToken,
         };
         LogAttemptingConnectServer(_logger);
+        SendData(handshakePkt, _serverEndpoint);
+    }
+
+    public void RetryHandshakeIfPending()
+    {
+        if (IsConnected || string.IsNullOrEmpty(_modulePath))
+        {
+            return;
+        }
+
+        var handshakePkt = new HandshakePacket
+        {
+            ModulePath = _modulePath,
+            AuthToken = _authToken,
+        };
         SendData(handshakePkt, _serverEndpoint);
     }
 
@@ -51,6 +77,11 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
 
     protected override void OnBytesReceived(ReadOnlySpan<byte> data, int remotePort)
     {
+        if (remotePort != _serverEndpoint.Port)
+        {
+            return;
+        }
+
         if (!VrcftPacketDecoder.TryReadPacketType(data, out IpcPacket.PacketType packetType))
         {
             return;
@@ -111,7 +142,9 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
         if (packet.GetPacketType() == IpcPacket.PacketType.Handshake)
         {
             var handshakePacket = (HandshakePacket)packet;
-            if (handshakePacket.IsValid)
+            if (handshakePacket.IsValid
+                && handshakePacket.AuthToken.Length == HandshakePacket.TokenLength
+                && CryptographicOperations.FixedTimeEquals(handshakePacket.AuthToken.Span, _authToken))
             {
                 LogReceivedAckHostPortHandshake(_logger, remotePort);
                 IsConnected = true;
@@ -145,6 +178,22 @@ public sealed partial class VrcftSandboxClient : UdpFullDuplex
     {
         if (IsConnected || packet.GetPacketType() == IpcPacket.PacketType.Handshake)
         {
+            if (packet is ReplyUpdatePacket replyUpdate && ReplyUpdatePacket.WireSize <= Mtu)
+            {
+                byte[] rented = ArrayPool<byte>.Shared.Rent(ReplyUpdatePacket.WireSize);
+                try
+                {
+                    int written = replyUpdate.WriteBytes(rented);
+                    SendRaw(rented.AsSpan(0, written));
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
+
+                return;
+            }
+
             byte[] packetData = packet.GetBytes();
             if (packetData.Length > Mtu)
             {

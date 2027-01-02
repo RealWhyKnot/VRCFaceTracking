@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using VRCFaceTracking.Core.Sandboxing;
 using VRCFaceTracking.Core.Sandboxing.Ipc;
@@ -15,10 +16,10 @@ public sealed partial class UnifiedLibManager
         switch (type)
         {
             case IpcPacket.PacketType.Handshake:
-                HandleHandshake((HandshakePacket)packet, port);
+                HandleHandshake(server, (HandshakePacket)packet, port);
                 break;
             case IpcPacket.PacketType.EventLog:
-                HandleEventLog((EventLogPacket)packet);
+                HandleEventLogIfRegistered((EventLogPacket)packet, port);
                 break;
             case IpcPacket.PacketType.ReplyGetSupported:
                 if (FindModuleByPort(port) is { } supportedModule)
@@ -85,75 +86,103 @@ public sealed partial class UnifiedLibManager
         return null;
     }
 
-    private void HandleHandshake(HandshakePacket handshake, int port)
+    private void HandleHandshake(VrcftSandboxServer server, HandshakePacket handshake, int port)
     {
-        if (!handshake.IsValid)
+        if (!handshake.IsValid || port <= 0 || port == server.Port || handshake.AuthToken.Length != HandshakePacket.TokenLength)
         {
             LogIgnoringInvalidHandshakePort(_logger, port);
             return;
         }
 
+        ModuleRuntimeInfo? module = null;
+        bool firstHandshake = false;
         lock (_modulesLock)
         {
-            ModuleRuntimeInfo? module = null;
             for (int i = 0; i < _availableSandboxModules.Count; i++)
             {
                 if (_availableSandboxModules[i].SandboxProcessPID == handshake.ProcessId)
                 {
                     module = _availableSandboxModules[i];
-                    module.SandboxProcessPort = port;
                     break;
                 }
             }
 
-            module ??= AdoptModuleProcess(handshake, port);
-            if (module == null)
+            if (module == null
+                || module.AuthToken.Length != HandshakePacket.TokenLength
+                || !CryptographicOperations.FixedTimeEquals(module.AuthToken.Span, handshake.AuthToken.Span))
             {
+                LogIgnoringInvalidHandshakePort(_logger, port);
                 return;
             }
 
+            if (module.SandboxProcessPort > 0 && module.SandboxProcessPort != port)
+            {
+                LogIgnoringInvalidHandshakePort(_logger, port);
+                return;
+            }
+
+            if (!module.HandshakeCompleted)
+            {
+                module.SandboxProcessPort = port;
+                module.HandshakeCompleted = true;
+                firstHandshake = true;
+            }
+        }
+
+        server.SendData(handshake, port);
+
+        if (firstHandshake)
+        {
             LogInitializing(_logger, module.ModuleClassName);
             InitProgress.Advance(module.SandboxModulePath, ModuleInitStage.Capabilities);
             AttemptSandboxedModuleInitialize(module);
         }
     }
 
-    private ModuleRuntimeInfo? AdoptModuleProcess(HandshakePacket handshake, int port)
+    internal byte[] RegisterTestModuleProcess(Process sandboxProcess, string modulePath)
     {
-        Process sandboxProcess;
-        try
-        {
-            sandboxProcess = Process.GetProcessById(handshake.ProcessId);
-        }
-        catch (ArgumentException)
-        {
-            LogIgnoringHandshakePortNoProcess(_logger, port, handshake.ProcessId);
-            return null;
-        }
-
+        byte[] authToken = RandomNumberGenerator.GetBytes(HandshakePacket.TokenLength);
+        var ownedProcess = Process.GetProcessById(sandboxProcess.Id);
         var metadata = new ModuleMetadataInternal
         {
-            ModulePath = handshake.ModulePath,
-            AllowedCapabilities = StoredCapabilityOverride(handshake.ModulePath),
+            ModulePath = modulePath,
+            AllowedCapabilities = StoredCapabilityOverride(modulePath),
         };
 
-        int nextSpawnOrder = _availableSandboxModules.Count == 0
-            ? 0
-            : _availableSandboxModules.Max(m => m.SpawnOrder) + 1;
-
-        var runtimeInfo = new ModuleRuntimeInfo()
+        lock (_modulesLock)
         {
-            SandboxProcessPID = handshake.ProcessId,
-            SandboxProcessPort = port,
-            SandboxModulePath = handshake.ModulePath,
-            IsActive = true,
-            Process = sandboxProcess,
-            ModuleClassName = Path.GetFileNameWithoutExtension(handshake.ModulePath),
-            ModuleInformation = metadata,
-            SpawnOrder = nextSpawnOrder,
-        };
-        _availableSandboxModules.Add(runtimeInfo);
-        return runtimeInfo;
+            int nextSpawnOrder = _availableSandboxModules.Count == 0
+                ? 0
+                : _availableSandboxModules.Max(m => m.SpawnOrder) + 1;
+
+            var runtimeInfo = new ModuleRuntimeInfo()
+            {
+                SandboxProcessPID = ownedProcess.Id,
+                SandboxProcessPort = -1,
+                AuthToken = authToken,
+                SandboxModulePath = modulePath,
+                IsActive = true,
+                Process = ownedProcess,
+                ModuleClassName = Path.GetFileNameWithoutExtension(modulePath),
+                ModuleInformation = metadata,
+                SpawnOrder = nextSpawnOrder,
+            };
+            _availableSandboxModules.Add(runtimeInfo);
+        }
+
+        return [.. authToken];
+    }
+
+    private void HandleEventLogIfRegistered(EventLogPacket eventLog, int port)
+    {
+        if (FindModuleByPort(port) != null)
+        {
+            HandleEventLog(eventLog);
+        }
+        else
+        {
+            LogIgnoringPacketUnregisteredPort(_logger, IpcPacket.PacketType.EventLog, port);
+        }
     }
 
     private void HandleEventLog(EventLogPacket eventLog) =>
@@ -393,9 +422,6 @@ public sealed partial class UnifiedLibManager
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Initializing {Module}...")]
     private static partial void LogInitializing(ILogger logger, string module);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Ignoring handshake from port {Port}: no process with PID {Pid}")]
-    private static partial void LogIgnoringHandshakePortNoProcess(ILogger logger, int port, int pid);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ignoring {Type} packet from unregistered port {Port}")]
     private static partial void LogIgnoringPacketUnregisteredPort(ILogger logger, IpcPacket.PacketType type, int port);

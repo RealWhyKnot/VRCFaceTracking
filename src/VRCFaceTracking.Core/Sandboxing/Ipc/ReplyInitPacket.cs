@@ -97,6 +97,11 @@ public sealed class ReplyInitPacket : IpcPacket
 
     private static byte[] ReadStreamDataEntirely(Stream input)
     {
+        if (input.CanSeek)
+        {
+            input.Position = 0;
+        }
+
         using var ms = new MemoryStream();
         input.CopyTo(ms);
         return ms.ToArray();

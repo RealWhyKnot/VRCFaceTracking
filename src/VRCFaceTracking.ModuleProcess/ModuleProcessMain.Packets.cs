@@ -74,6 +74,11 @@ internal sealed partial class ModuleProcessMain
 
     private static void InitializeModule(EventInitPacket init, ExtTrackingModule trackingModule, ModuleAssembly moduleAssembly, VrcftSandboxClient client, ILogger fileLogger)
     {
+        if (Interlocked.CompareExchange(ref ModuleInitialized, 1, 0) != 0)
+        {
+            return;
+        }
+
         bool eyeSuccess, expressionSuccess;
         try
         {
@@ -81,6 +86,7 @@ internal sealed partial class ModuleProcessMain
         }
         catch (MissingMethodException)
         {
+            Interlocked.Exchange(ref ModuleInitialized, 0);
             LogDoesNotProperlyImplementExtTrackingModule(Logger, trackingModule.GetType().Name);
             return;
         }

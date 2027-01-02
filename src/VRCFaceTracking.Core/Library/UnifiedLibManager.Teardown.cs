@@ -18,6 +18,7 @@ public sealed partial class UnifiedLibManager
             ModuleRuntimeInfo[] sandboxModules;
             lock (_modulesLock)
             {
+                Interlocked.Increment(ref _initGeneration);
                 threadModules = [.. _moduleThreads];
                 sandboxModules = [.. _availableSandboxModules];
             }
@@ -47,7 +48,11 @@ public sealed partial class UnifiedLibManager
 
             foreach (ModuleRuntimeInfo? module in threadModules.Concat(sandboxModules).Distinct())
             {
-                module?.Process?.Dispose();
+                if (module != null)
+                {
+                    DisposeUpdateCts(module);
+                    module.Process?.Dispose();
+                }
             }
 
             CameraStreams.ClearAll();
@@ -77,8 +82,15 @@ public sealed partial class UnifiedLibManager
             CameraStreams.ClearModule(module.Id);
         }
 
-        if (module == null || (module.Process?.HasExited ?? true))
+        if (module == null || SafeHasExited(module.Process))
         {
+            if (module != null)
+            {
+                module.CancelUpdateToken();
+                module.UpdateThread?.Join(500);
+                DisposeUpdateCts(module);
+            }
+
             return;
         }
 
@@ -107,10 +119,10 @@ public sealed partial class UnifiedLibManager
             SandboxServer?.SendData(new EventTeardownPacket(), module.SandboxProcessPort);
         }
 
-        module.UpdateCancellationToken?.Cancel();
+        module.CancelUpdateToken();
         Thread.Sleep(100);
 
-        if (!module.Process.HasExited && !WaitForExitOrKill(module.Process))
+        if (!SafeHasExited(module.Process) && !WaitForExitOrKill(module.Process))
         {
             return false;
         }
@@ -125,8 +137,12 @@ public sealed partial class UnifiedLibManager
             module.UpdateThread?.Join(500);
         }
 
+        DisposeUpdateCts(module);
         return true;
     }
+
+    private static void DisposeUpdateCts(ModuleRuntimeInfo module) =>
+        module.DisposeUpdateTokenIfThreadStopped();
 
     private bool WaitForExitOrKill(Process process)
     {

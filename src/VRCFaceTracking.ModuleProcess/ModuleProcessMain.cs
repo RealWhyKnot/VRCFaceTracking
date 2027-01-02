@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.CommandLine;
 using System.Diagnostics;
@@ -37,6 +38,7 @@ internal sealed partial class ModuleProcessMain
     private static Timer? ConnectionTimer;
     private static volatile bool Connected;
     private static Thread? UpdateThread;
+    private static int ModuleInitialized;
 
     private static readonly AutoResetEvent Wakeup = new(initialState: false);
     private const int SendLoopFallbackWakeMs = 1000;
@@ -181,6 +183,8 @@ internal sealed partial class ModuleProcessMain
             LogNoParentPidProvidedLingering(Logger);
         }
 
+        byte[] authToken = ReadAndClearSandboxToken();
+
         var client = new VrcftSandboxClient(serverPortNumber, LoggerFactory);
         Client = client;
         ProxyLogger.OnLog += (level, msg) => client.SendData(new EventLogPacket(level, msg));
@@ -193,7 +197,7 @@ internal sealed partial class ModuleProcessMain
         SeedSentinelTrackingData();
 
         client.OnPacketReceivedCallback += (in packet) => OnHostPacket(packet, trackingModule, moduleAssembly, client, fileLogger);
-        client.Connect(modulePath);
+        client.Connect(modulePath, authToken);
         LogInitializing(Logger, trackingModule.GetType().Assembly.FullName ?? "");
 
         ConnectionTimer = new Timer(_ =>
@@ -224,6 +228,23 @@ internal sealed partial class ModuleProcessMain
         watchdogThread.Start();
     }
 
+    private static byte[] ReadAndClearSandboxToken()
+    {
+        string? raw = Environment.GetEnvironmentVariable(UnifiedLibManager.SandboxTokenEnvironmentVariable);
+        Environment.SetEnvironmentVariable(UnifiedLibManager.SandboxTokenEnvironmentVariable, value: null);
+        byte[] token = new byte[HandshakePacket.TokenLength];
+        if (!string.IsNullOrEmpty(raw)
+            && raw.Length == HandshakePacket.TokenLength * 2
+            && Convert.FromHexString(raw, token, out _, out int written) == OperationStatus.Done
+            && written == HandshakePacket.TokenLength)
+        {
+            return token;
+        }
+
+        Array.Clear(token);
+        return token;
+    }
+
     private static void WatchParent(int parentPid)
     {
         WaitForHostExit(parentPid);
@@ -232,6 +253,7 @@ internal sealed partial class ModuleProcessMain
         var teardownThread = new Thread(() =>
         {
             DefModuleAssembly?.UpdateCts?.Cancel();
+            UpdateThread?.Join(TimeSpan.FromSeconds(2));
             DefModuleAssembly?.TrackingModule?.Teardown();
         })
         {
@@ -385,9 +407,20 @@ internal sealed partial class ModuleProcessMain
         }
 
         Action drainPriority = DrainPriority;
+        long nextHandshakeRetry = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 4);
 
         while (WaitForPackets && !Cts.IsCancellationRequested)
         {
+            if (!client.IsHandshakeComplete)
+            {
+                long now = Stopwatch.GetTimestamp();
+                if (now >= nextHandshakeRetry)
+                {
+                    client.RetryHandshakeIfPending();
+                    nextHandshakeRetry = now + (Stopwatch.Frequency / 4);
+                }
+            }
+
             DrainPriority();
 
             if (TryDequeueCameraFrame(out IpcPacket? cameraFrame))

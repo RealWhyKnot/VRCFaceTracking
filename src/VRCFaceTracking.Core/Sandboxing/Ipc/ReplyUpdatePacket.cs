@@ -135,8 +135,9 @@ public sealed class ReplyUpdatePacket : IpcPacket
             throw new InvalidOperationException("No tracking data was captured into this packet");
         }
 
-        UpdateStamps(_buffer);
-        return _buffer;
+        byte[] copy = new byte[WireSize];
+        _ = WriteBytes(copy);
+        return copy;
     }
 
     public int WriteBytes(Span<byte> destination)
@@ -151,14 +152,14 @@ public sealed class ReplyUpdatePacket : IpcPacket
             throw new ArgumentException($"Destination must be at least {WireSize} bytes.", nameof(destination));
         }
 
-        UpdateStamps(_buffer);
-        _buffer.AsSpan(0, WireSize).CopyTo(destination);
+        _buffer.AsSpan(0, WirePayloadOffset + PayloadSize).CopyTo(destination);
+        WriteStamps(destination);
         return WireSize;
     }
 
-    private void UpdateStamps(byte[] wire)
+    private void WriteStamps(Span<byte> wire)
     {
-        Span<byte> stamps = wire.AsSpan(WirePayloadOffset + PayloadSize);
+        Span<byte> stamps = wire.Slice(WirePayloadOffset + PayloadSize, StampCount * sizeof(long));
         BinaryPrimitives.WriteInt64LittleEndian(stamps, SampleTicks);
         BinaryPrimitives.WriteInt64LittleEndian(stamps[8..], Stopwatch.GetTimestamp());
     }
