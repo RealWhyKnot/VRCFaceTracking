@@ -47,7 +47,7 @@ internal sealed partial class OpenVRService : IDisposable
                 return true;
             }
 
-            if (!Enabled || !IsSupported || _nativeMissing)
+            if (_disposed || !Enabled || !IsSupported || _nativeMissing)
             {
                 return false;
             }
@@ -97,11 +97,14 @@ internal sealed partial class OpenVRService : IDisposable
 
     public void StartReconnectLoop()
     {
-        if (!IsSupported || _nativeMissing)
+        lock (_initLock)
         {
-            return;
+            if (_disposed || !IsSupported || _nativeMissing)
+            {
+                return;
+            }
+            _reconnectLoop ??= ReconnectAsync(_serviceCts.Token);
         }
-        _reconnectLoop ??= ReconnectAsync(_serviceCts.Token);
     }
 
     private async Task ReconnectAsync(CancellationToken cancellationToken)
@@ -125,20 +128,31 @@ internal sealed partial class OpenVRService : IDisposable
 
     public void StopService()
     {
-        _serviceCts.Cancel();
-        Shutdown();
+        lock (_initLock)
+        {
+            if (!_disposed)
+            {
+                _serviceCts.Cancel();
+            }
+
+            Shutdown();
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_initLock)
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _disposed = true;
-        StopService();
-        _serviceCts.Dispose();
+            _disposed = true;
+            _serviceCts.Cancel();
+            Shutdown();
+            _serviceCts.Dispose();
+        }
     }
 
     private async Task PumpEventsAsync(CancellationToken ct)
@@ -148,9 +162,13 @@ internal sealed partial class OpenVRService : IDisposable
             using var timer = new PeriodicTimer(EventPollInterval);
             while (await timer.WaitForNextTickAsync(ct))
             {
-                CVRSystem? system = _system;
-                if (system == null || DrainEvents(system))
+                if (DrainEvents(out bool notifyQuit))
                 {
+                    if (notifyQuit)
+                    {
+                        QuitRequested?.Invoke(this, EventArgs.Empty);
+                    }
+
                     return;
                 }
             }
@@ -161,33 +179,43 @@ internal sealed partial class OpenVRService : IDisposable
         }
     }
 
-    private bool DrainEvents(CVRSystem system)
+    private bool DrainEvents(out bool notifyQuit)
     {
-        var vrEvent = new VREvent_t();
-        while (system.PollNextEvent(ref vrEvent, EventSize))
+        notifyQuit = false;
+        lock (_initLock)
         {
-            if ((EVREventType)vrEvent.eventType != EVREventType.VREvent_Quit)
+            CVRSystem? system = _system;
+            if (!IsInitialized || system == null)
             {
-                continue;
+                return true;
             }
 
-            if (ExitWithSteamVr)
+            var vrEvent = new VREvent_t();
+            while (system.PollNextEvent(ref vrEvent, EventSize))
             {
-                LogSteamVRShuttingDownClosingVRCFaceTracking(_logger);
-                system.AcknowledgeQuit_Exiting();
-                Shutdown();
-                QuitRequested?.Invoke(this, EventArgs.Empty);
-            }
-            else
-            {
-                LogSteamVRShuttingDownReleasingOpenVR(_logger);
-                Shutdown();
+                if ((EVREventType)vrEvent.eventType != EVREventType.VREvent_Quit)
+                {
+                    continue;
+                }
+
+                if (ExitWithSteamVr)
+                {
+                    LogSteamVRShuttingDownClosingVRCFaceTracking(_logger);
+                    system.AcknowledgeQuit_Exiting();
+                    Shutdown();
+                    notifyQuit = true;
+                }
+                else
+                {
+                    LogSteamVRShuttingDownReleasingOpenVR(_logger);
+                    Shutdown();
+                }
+
+                return true;
             }
 
-            return true;
+            return false;
         }
-
-        return false;
     }
 
     public void Shutdown()

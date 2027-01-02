@@ -90,8 +90,8 @@ public class BaseParam<T> : Parameter where T : struct
         _lastValue = null;
         if (ParameterSenderService.AllParametersRelevantStatic)
         {
-            Relevant = true;
             OscMessage.Address = DefaultPrefix + _paramName;
+            Relevant = true;
 
             return [this];
         }
@@ -100,8 +100,8 @@ public class BaseParam<T> : Parameter where T : struct
 
         if (compatibleParam != null)
         {
-            Relevant = true;
             OscMessage.Address = compatibleParam.Address;
+            Relevant = true;
         }
         else
         {

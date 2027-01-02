@@ -58,6 +58,8 @@ internal static class AvatarParameters
 
     internal static AvatarParameterSnapshot? Current { get; private set; }
 
+    internal static Lock.Scope EnterRoutingLock() => RoutingLock.EnterScope();
+
     internal static void Clear()
     {
         lock (RoutingLock)

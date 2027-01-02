@@ -31,6 +31,9 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
     private readonly Dictionary<object, int> _loading = new(ReferenceEqualityComparer.Instance);
 
     private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
+    private readonly CancellationToken _disposeToken;
+    private int _disposed;
     private long _saveGeneration;
     private static readonly TimeSpan Debounce = TimeSpan.FromMilliseconds(300);
 
@@ -39,6 +42,7 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
         _fileService = fileService;
         _options = options.Value;
         _logger = logger;
+        _disposeToken = _disposeCts.Token;
 
         _applicationDataFolder = Path.Combine(_localApplicationData, _options.ApplicationDataFolder ?? DefaultApplicationDataFolder);
         _localSettingsFile = _options.LocalSettingsFile ?? DefaultLocalSettingsFile;
@@ -48,26 +52,83 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     public void Dispose()
     {
-        _initSemaphore.Dispose();
-        _semaphore.Dispose();
-    }
-
-    private async Task InitializeAsync(CancellationToken cancellationToken)
-    {
-        if (_isInitialized)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        await _initSemaphore.WaitAsync(cancellationToken);
+        _disposeCts.Cancel();
+        bool acquiredWrite = _semaphore.Wait(TimeSpan.FromSeconds(5), CancellationToken.None);
+        bool acquiredInit = _initSemaphore.Wait(TimeSpan.FromSeconds(5), CancellationToken.None);
         try
         {
-            if (_isInitialized)
+            _disposeCts.Dispose();
+        }
+        finally
+        {
+            if (acquiredWrite)
+            {
+                _semaphore.Dispose();
+            }
+
+            if (acquiredInit)
+            {
+                _initSemaphore.Dispose();
+            }
+        }
+    }
+
+    private CancellationTokenSource? TryCreateLinkedTokenSource(CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeToken);
+        }
+        catch (ObjectDisposedException) when (Volatile.Read(ref _disposed) != 0)
+        {
+            return null;
+        }
+    }
+
+    private async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        if (_isInitialized || Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        using CancellationTokenSource? linkedCts = TryCreateLinkedTokenSource(cancellationToken);
+        if (linkedCts == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _initSemaphore.WaitAsync(linkedCts.Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException && Volatile.Read(ref _disposed) != 0 && !cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_isInitialized || Volatile.Read(ref _disposed) != 0)
             {
                 return;
             }
-            await InitializeCoreAsync(cancellationToken);
+            await InitializeCoreAsync(linkedCts.Token);
             _isInitialized = true;
+        }
+        catch (OperationCanceledException) when (Volatile.Read(ref _disposed) != 0 && !cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
         finally
         {
@@ -155,14 +216,24 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     public async Task SaveSettingAsync<T>(string key, T value, bool forceLocal, CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
         await InitializeAsync(cancellationToken);
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
 
         lock (_settingsLock)
         {
             StoreSetting(key, value);
         }
 
-        _ = FlushAfterDebounceAsync(Interlocked.Increment(ref _saveGeneration), CancellationToken.None);
+        _ = FlushAfterDebounceAsync(Interlocked.Increment(ref _saveGeneration), _disposeToken);
     }
 
     public async Task LoadAsync(object target, CancellationToken cancellationToken)
@@ -190,7 +261,17 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     public async Task SaveAsync(object target, CancellationToken cancellationToken)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
         await InitializeAsync(cancellationToken);
+
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
 
         lock (_settingsLock)
         {
@@ -222,7 +303,7 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     public async Task FlushAsync(CancellationToken cancellationToken)
     {
-        if (!_isInitialized)
+        if (!_isInitialized || Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
@@ -319,28 +400,62 @@ internal sealed partial class LocalSettingsService : ILocalSettingsService, IDis
 
     private async Task FlushAfterDebounceAsync(long generation, CancellationToken cancellationToken)
     {
-        await Task.Delay(Debounce, cancellationToken);
-        if (Interlocked.Read(ref _saveGeneration) == generation)
+        try
         {
-            await WriteSettingsAsync(cancellationToken);
+            await Task.Delay(Debounce, cancellationToken);
+            if (Volatile.Read(ref _disposed) == 0 && Interlocked.Read(ref _saveGeneration) == generation)
+            {
+                await WriteSettingsAsync(cancellationToken);
+            }
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+            return;
         }
     }
 
     private async Task WriteSettingsAsync(CancellationToken cancellationToken)
     {
-        await _semaphore.WaitAsync(cancellationToken);
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        using CancellationTokenSource? linkedCts = TryCreateLinkedTokenSource(cancellationToken);
+        if (linkedCts == null)
+        {
+            return;
+        }
+
         try
         {
+            await _semaphore.WaitAsync(linkedCts.Token);
+        }
+        catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException)
+        {
+            return;
+        }
+
+        try
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
             Dictionary<string, object> snapshot;
             lock (_settingsLock)
             {
                 snapshot = new Dictionary<string, object>(_settings, StringComparer.Ordinal);
             }
-            await _fileService.SaveAsync(_applicationDataFolder, _localSettingsFile, snapshot, cancellationToken);
+            await _fileService.SaveAsync(_applicationDataFolder, _localSettingsFile, snapshot, linkedCts.Token);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
         {
-            LogFailedSaveSettings(_logger, e);
+            if (e is IOException or UnauthorizedAccessException)
+            {
+                LogFailedSaveSettings(_logger, e);
+            }
         }
         finally
         {

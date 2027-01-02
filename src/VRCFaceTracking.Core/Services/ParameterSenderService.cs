@@ -119,17 +119,20 @@ public sealed partial class ParameterSenderService : BackgroundService
 
     internal int SendQueued()
     {
-        _batch.Clear();
-        while (SendQueue.TryDequeue(out OscMessage? message))
+        using (AvatarParameters.EnterRoutingLock())
         {
-            _batch.Add(message);
-        }
+            _batch.Clear();
+            while (SendQueue.TryDequeue(out OscMessage? message))
+            {
+                _batch.Add(message);
+            }
 
-        if (_batch.Count > 0)
-        {
-            _sendService.Send(_batch);
+            if (_batch.Count > 0)
+            {
+                _sendService.Send(_batch);
+            }
+            return _batch.Count;
         }
-        return _batch.Count;
     }
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
@@ -329,7 +332,11 @@ public sealed partial class ParameterSenderService : BackgroundService
         {
             if ((tickNow - _lastUpdate) * ToMs >= RefreshIntervalMs)
             {
-                TrackingOutput.UpdateData();
+                using (AvatarParameters.EnterRoutingLock())
+                {
+                    TrackingOutput.UpdateData();
+                }
+
                 _lastUpdate = Stopwatch.GetTimestamp();
             }
             return;
@@ -353,7 +360,11 @@ public sealed partial class ParameterSenderService : BackgroundService
             }
         }
 
-        TrackingOutput.UpdateData();
+        using (AvatarParameters.EnterRoutingLock())
+        {
+            TrackingOutput.UpdateData();
+        }
+
         Interlocked.Increment(ref _dataUpdates);
         _lastDataUpdate = _lastUpdate = Stopwatch.GetTimestamp();
         shapeLog?.RecordOutput(_lastDataUpdate, _mutator.LastOutput);

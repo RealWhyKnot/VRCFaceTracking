@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -137,32 +138,81 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
 
         _multicastDnsService.VrcClientDiscovered -= FirstClientDiscovered;
 
-        LogOSCQueryDetectedSettingPortNegotiation(_logger, _multicastDnsService.VrchatClientEndpoint);
-
-        if (!IPAddress.TryParse(_oscTarget.DestinationAddress, out IPAddress? destination))
+        try
         {
-            LogOscAddressNotAnIp(_logger, _oscTarget.DestinationAddress);
-            destination = IPAddress.Loopback;
+            LogOSCQueryDetectedSettingPortNegotiation(_logger, _multicastDnsService.VrchatClientEndpoint);
+
+            if (!IPAddress.TryParse(_oscTarget.DestinationAddress, out IPAddress? destination))
+            {
+                LogOscAddressNotAnIp(_logger, _oscTarget.DestinationAddress);
+                destination = IPAddress.Loopback;
+            }
+
+            IPEndPoint? recvEndpoint = _recvService.UpdateTarget(new IPEndPoint(destination, 0))
+                ?? _recvService.UpdateTarget(new IPEndPoint(destination, _oscTarget.InPort));
+            if (recvEndpoint == null)
+            {
+                LogOscListenerUnavailable(_logger);
+                ResetDiscoverySubscription();
+                return;
+            }
+
+            string randomServiceSuffix = Utils.GetRandomChars(6);
+            _httpHandler.SetAppName("VRCFT-" + randomServiceSuffix);
+            if (!TryBindHttpHandler(recvEndpoint.Port, out int httpPort))
+            {
+                LogOscListenerUnavailable(_logger);
+                ResetDiscoverySubscription();
+                return;
+            }
+
+            _httpHandler.HostInfoQueried += HandleNewAvatarWrapper;
+            _multicastDnsService.Advertise("_oscjson._tcp", new AdvertisedService("VRCFT-" + randomServiceSuffix, httpPort, IPAddress.Loopback));
+            _multicastDnsService.Advertise("_osc._udp", new AdvertisedService("VRCFT-" + randomServiceSuffix, recvEndpoint.Port, recvEndpoint.Address));
+
+            await HandleNewAvatarAsync(newId: null, _lifetime).ConfigureAwait(false);
         }
-
-        IPEndPoint? recvEndpoint = _recvService.UpdateTarget(new IPEndPoint(destination, 0))
-            ?? _recvService.UpdateTarget(new IPEndPoint(destination, _oscTarget.InPort));
-        if (recvEndpoint == null)
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
-            LogOscListenerUnavailable(_logger);
             return;
         }
+        catch (Exception ex) when (ex is HttpListenerException or SocketException or InvalidOperationException or HttpRequestException)
+        {
+            LogFailedLoadAvatarConfiguration(_logger, ex);
+            ResetDiscoverySubscription();
+        }
+    }
 
-        _httpHandler.HostInfoQueried += HandleNewAvatarWrapper;
-        string randomServiceSuffix = Utils.GetRandomChars(6);
-        int httpPort = Utils.GetRandomFreePort();
-        _httpHandler.SetAppName("VRCFT-" + randomServiceSuffix);
-        _httpHandler.BindTo(new Uri($"http://127.0.0.1:{httpPort}/"), recvEndpoint.Port);
+    private bool TryBindHttpHandler(int recvPort, out int httpPort)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            httpPort = Utils.GetRandomFreePort();
+            try
+            {
+                _httpHandler.BindTo(new Uri($"http://127.0.0.1:{httpPort}/"), recvPort);
+                return true;
+            }
+            catch (Exception ex) when (ex is HttpListenerException or SocketException)
+            {
+                if (attempt == 4)
+                {
+                    LogFailedLoadAvatarConfiguration(_logger, ex);
+                }
+            }
+        }
 
-        _multicastDnsService.Advertise("_oscjson._tcp", new AdvertisedService("VRCFT-" + randomServiceSuffix, httpPort, IPAddress.Loopback));
-        _multicastDnsService.Advertise("_osc._udp", new AdvertisedService("VRCFT-" + randomServiceSuffix, recvEndpoint.Port, recvEndpoint.Address));
+        httpPort = 0;
+        return false;
+    }
 
-        await HandleNewAvatarAsync(newId: null, _lifetime).ConfigureAwait(false);
+    private void ResetDiscoverySubscription()
+    {
+        Interlocked.Exchange(ref _clientDiscovered, 0);
+        if (!_lifetime.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+        {
+            _multicastDnsService.VrcClientDiscovered += FirstClientDiscovered;
+        }
     }
 
     private void OnCapabilitiesPublished(object? sender, SignalCapabilityEventArgs e)
@@ -214,8 +264,21 @@ public sealed partial class OscQueryService : ObservableObject, IHostedService, 
             : [];
     }
 
-    private async void HandleNewAvatarWrapper(object? sender, EventArgs e) =>
-        await HandleNewAvatarAsync(newId: null, _lifetime).ConfigureAwait(false);
+    private async void HandleNewAvatarWrapper(object? sender, EventArgs e)
+    {
+        try
+        {
+            await HandleNewAvatarAsync(newId: null, _lifetime).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or SocketException or InvalidOperationException)
+        {
+            LogFailedLoadAvatarConfiguration(_logger, ex);
+        }
+    }
 
     public Task StartAsync(CancellationToken cancellationToken) => _avatarPoll.StartAsync(cancellationToken);
 
