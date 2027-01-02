@@ -40,7 +40,7 @@ VIAddVersionKey "LegalCopyright" ""
 Var Upgrade
 
 !macro IsRunning EXE
-	nsExec::ExecToStack 'cmd /c tasklist /NH /FI "IMAGENAME eq ${EXE}" | find /I "${EXE}"'
+	nsExec::ExecToStack '"$SYSDIR\cmd.exe" /c ""$SYSDIR\tasklist.exe" /NH /FO CSV /FI "IMAGENAME eq ${EXE}" | "$SYSDIR\find.exe" /I "${EXE}""'
 	Pop $0
 	Pop $3
 !macroend
